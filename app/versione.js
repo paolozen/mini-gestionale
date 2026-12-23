@@ -1,0 +1,71 @@
+/* Mini gestionale - numero di versione e novità. La prima riga dell'elenco è la versione in uso:
+   il numero in testata e la sezione Versioni dell'Aiuto si leggono da qui.
+   Numeri: 0.6.0 = funzioni nuove, 0.5.1 = solo correzioni, 1.0.0 = la prima data a un cliente. */
+(function (root) {
+  'use strict';
+  const VERSIONI = [
+    { numero: '0.11.0', data: '2026-12-23', novita: [
+      'Puoi condividere i numeri con chi non usa il gestionale: in Esporta e backup scegli tra Sintesi, Andamento completo e Incassi e pagamenti. L\'app crea una pagina di sola lettura, con l\'anteprima prima di salvarla.',
+      'Corretto: nella scheda Fatture le note di credito aperte si tolgono dal totale da pagare o da incassare. Prima si sommavano.'] },
+    { numero: '0.10.0', data: '2026-12-23', novita: [
+      'Puoi proteggere con una password le copie fuori dal computer. La crea l\'app, con un foglio da stampare e conservare. Per lavorare ogni giorno non serve.',
+      'Nell\'Aiuto trovi "Proteggere i dati", con le cose da controllare sul computer e sui servizi online.'] },
+    { numero: '0.9.1', data: '2026-12-23', novita: [
+      'Le istruzioni per scegliere dove tenere le copie sono diverse per Windows e per Mac.'] },
+    { numero: '0.9.0', data: '2026-12-23', novita: [
+      'Copia fuori dal computer: scegli Google Drive, Dropbox, OneDrive, iCloud o una chiavetta e l\'app ci scrive una copia al giorno. Se le copie si fermano, te lo dice nel Cruscotto.',
+      'Per tornare indietro scegli il giorno da un elenco, con il numero di movimenti e il saldo dei conti.',
+      'Oltre agli ultimi 30 giorni di lavoro, l\'app conserva l\'ultima copia di ogni mese.',
+      'Con un computer nuovo ritrovi i dati premendo "Recupera da una copia". Se il file dei dati si rovina, riparti da una copia con un clic.'] },
+    { numero: '0.8.0', data: '2026-12-23', novita: [
+      'Menu più corto: Conti, Voci e regole ed Esporta e backup sono sotto Impostazioni.',
+      'Nel Cruscotto le cose da fare stanno a parte e non hanno più una data. Le date restano solo alle scadenze vere: fiscali, fatture e quelle che aggiungi tu.',
+      'Se hai nascosto la guida iniziale, puoi riaprirla da Aiuto, in "Primi passi".',
+      'I bordi dei campi si vedono meglio.',
+      'Le conferme in basso non bloccano più i pulsanti che coprono.'] },
+    { numero: '0.7.1', data: '2026-12-23', novita: [
+      'I messaggi di errore restano a schermo finché li chiudi o correggi. Il campo da sistemare ha un bordo rosso e il cursore è già lì.',
+      'Chi usa un lettore di schermo sente i messaggi e il nome di ogni campo.',
+      'Puoi raggiungere da tastiera i pulsanti per caricare i file.'] },
+    { numero: '0.7.0', data: '2026-12-23', novita: [
+      'Ricerca nei menu delle voci: scrivi una parola o un codice. In cima trovi le voci che hai usato di recente.',
+      'In Classifica, dopo ogni scelta il cursore passa al gruppo successivo. Puoi fare tutto da tastiera.'] },
+    { numero: '0.6.0', data: '2026-12-23', novita: [
+      'Cruscotto riordinato: i numeri in cima e le cose da fare in un solo riquadro.',
+      'Grafico con i valori sull\'asse, colori più facili da distinguere e importi del mese al passaggio del mouse.',
+      'Tabella "Mese per mese": la voce e il totale dell\'anno restano fermi mentre scorri i mesi.',
+      'I movimenti da classificare hanno una riga nelle tabelle per voce, e il totale coincide con quello in cima.'] },
+    { numero: '0.5.1', data: '2026-12-22', novita: [
+      'Le regole nate da un gruppo usano il nome di chi paga o incassa. Se il testo è troppo generico, come "bonifico a favore", l\'app ti avvisa e toglie la spunta da "Ricorda".',
+      'L\'app chiede conferma prima di mettere un\'uscita in una voce di entrata, o il contrario.'] },
+    { numero: '0.5.0', data: '2026-12-22', novita: [
+      'Dati salvati in una cartella scelta da te, con una copia per ogni giorno di lavoro (Chrome ed Edge).',
+      'Scheda Personale: lettura delle buste paga in PDF.',
+      'Pulsante "Dividi" per ripartire un movimento su più voci.',
+      'Sottovoci e, nel modello Piccola impresa, riga del conto economico per ogni voce.',
+      'Scheda Cassa per chi vende al dettaglio.',
+      'Numero di versione accanto al nome dell\'app.'] },
+    { numero: '0.4.0', data: '2026-12-21', novita: [
+      'Scheda Fatture: lettura degli XML e abbinamento ai pagamenti.',
+      'Lettura delle fatture in PDF con l\'AI, facoltativa.',
+      'Prossimi adempimenti in forma compatta, con le fatture da saldare.'] },
+    { numero: '0.3.0', data: '2026-12-20', novita: [
+      'Prossimi adempimenti nel Cruscotto.',
+      'Classificazione in blocco dalla scheda Movimenti.',
+      'Riconoscimento dell\'elenco di PayPal.',
+      'Pagina Aiuto.'] },
+    { numero: '0.2.0', data: '2026-12-18', novita: [
+      'Percorso guidato per cominciare.',
+      'Scheda Classifica, con i movimenti simili raggruppati.',
+      'Regole già incluse e promemoria del backup.'] },
+    { numero: '0.1.0', data: '2026-12-17', novita: [
+      'Prima versione: conti, importazione da Excel e CSV, carte di credito, voci e regole, cruscotto, esportazione in Excel e backup.'] },
+  ];
+  const VERSIONE = VERSIONI[0].numero;
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { VERSIONE, VERSIONI }; return; }
+  root.VERSIONE = VERSIONE;
+  const giorno = (d) => new Date(d + 'T12:00:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
+  root.AIUTO.push(['versioni', 'Versioni', `
+    <p>Stai usando la versione <b>${VERSIONE}</b>. Se segnali un problema, scrivi anche questo numero.</p>
+    ${VERSIONI.map((v) => `<p><b>${v.numero}</b> <span class="tenue">- ${giorno(v.data)}</span></p><ul>${v.novita.map((n) => `<li>${n}</li>`).join('')}</ul>`).join('')}`]);
+})(typeof window !== 'undefined' ? window : globalThis);
