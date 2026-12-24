@@ -564,7 +564,7 @@
       C9: ['Multe e sanzioni', 'Donazioni', 'Quote associative'],
     },
   };
-  const BILANCIO = { R1: 'A1', R2: 'A5', R3: 'A5', F1: '-', C1: 'B6', C2: 'B7', C3: 'B7', C5: 'B7/B8', C6: 'B7', C7: 'B7', P1: 'B9a', T1: '-', T2: '20', B1: 'B7', C9: 'B14' };
+  const BILANCIO = { R1: 'A1', R2: 'A5', R3: 'A5', F1: '-', F3: '-', F4: '-', C1: 'B6', C2: 'B7', C3: 'B7', C5: 'B7/B8', C6: 'B7', C7: 'B7', P1: 'B9a', P3: 'B7', T1: '-', T2: '20', B1: 'B7', C9: 'B14' };
   const modelloDi = (stato) => (stato.voci.some((v) => v.codice === 'E-A1') ? 'ets' : stato.voci.some((v) => v.codice === 'R1') ? 'impresa' : null);
   /* Aggiunge le sottovoci pronte alle voci rimaste come nel modello: quelle rinominate non si toccano. */
   function aggiungiSottovociPronte(stato) {
@@ -581,6 +581,21 @@
     });
     stato.sottovociPronte = true;
     return n;
+  }
+
+  /* Voci per soci e amministratori, arrivate con la 0.12.0: gli archivi di prima le aggiungono con un pulsante.
+     Quelle che chi usa l'app si è già fatto, anche come sottovoci, non si ripetono. */
+  const VOCI_SOCIETA = { F3: /capitale sociale|aumento (di |del )?capitale|(soci|socio)\b.*\bcapitale|capitale\b.*\b(soci|socio)\b/, F4: /dividend|utili (ai|dei) soci/, P3: /fine mandato|\btfm\b/ };
+  const vociSocietaMancanti = (stato) => MODELLI.impresa.voci.filter((x) => VOCI_SOCIETA[x.codice] && !stato.voci.some((y) => VOCI_SOCIETA[x.codice].test(norm(y.nome))));
+  function aggiungiVociSocieta(stato) {
+    const nuove = vociSocietaMancanti(stato);
+    nuove.forEach((x) => {
+      let codice = x.codice, n = Number(codice.slice(1));
+      while (stato.voci.some((y) => y.codice === codice)) codice = codice[0] + ++n;
+      const posto = stato.voci.map((y) => y.gruppo).lastIndexOf(x.gruppo);
+      stato.voci.splice(posto < 0 ? stato.voci.length : posto + 1, 0, { id: uid(), ...x, codice, cc: BILANCIO[x.codice] });
+    });
+    return nuove.length;
   }
 
   // ---------- modelli di voci ----------
@@ -628,6 +643,7 @@
         v('R2', 'Contributi e finanziamenti a fondo perduto', 'entrata', 'Ricavi'),
         v('R3', 'Altre entrate', 'entrata', 'Ricavi'),
         v('F1', 'Finanziamenti ricevuti', 'entrata', 'Movimenti finanziari'),
+        v('F3', 'Versamenti dei soci in capitale', 'entrata', 'Movimenti finanziari'),
         v('C1', 'Acquisti di merci e materiali', 'uscita', 'Costi'),
         v('C2', 'Servizi e collaborazioni', 'uscita', 'Costi'),
         v('C3', 'Consulenti (commercialista, lavoro, legale)', 'uscita', 'Costi'),
@@ -637,10 +653,12 @@
         v('C7', 'Viaggi e trasferte', 'uscita', 'Costi'),
         v('P1', 'Stipendi', 'uscita', 'Personale'),
         v('P2', 'Contributi e ritenute (F24)', 'uscita', 'Personale'),
+        v('P3', 'Trattamento di fine mandato (TFM)', 'uscita', 'Personale'),
         v('T1', 'IVA', 'uscita', 'Fisco'),
         v('T2', 'Imposte', 'uscita', 'Fisco'),
         v('B1', 'Banca e commissioni', 'uscita', 'Oneri finanziari'),
         v('F2', 'Rate di finanziamenti', 'uscita', 'Movimenti finanziari'),
+        v('F4', 'Dividendi ai soci', 'uscita', 'Movimenti finanziari'),
         v('C9', 'Altre uscite', 'uscita', 'Costi'),
         v('G', 'Giroconto tra conti propri', 'giroconto', 'Movimenti interni'),
       ],
@@ -691,6 +709,7 @@
       movimenti: [],
       importazioni: [],
       fatture: [],
+      vociSocieta: true, // già nel modello: chi le toglie non se le vede riproporre
     };
     aggiungiSottovociPronte(stato);
     aggiungiRegoleComuni(stato);
@@ -764,7 +783,7 @@
   const Core = {
     uid, round2, norm, pulisci, parseDate, parseAmount, parseCSV, leggiFile,
     trovaIntestazione, mappaturaAutomatica, costruisciMovimenti, separaDoppioni,
-    madreDi, sottovoci, nomeVoce, bilancio, aggiungiSottovoce, togliVoce, aggiungiSottovociPronte, modelloDi, aggiungiRegola, cambiaVoceRegola,
+    madreDi, sottovoci, nomeVoce, bilancio, aggiungiSottovoce, togliVoce, aggiungiSottovociPronte, vociSocietaMancanti, aggiungiVociSocieta, modelloDi, aggiungiRegola, cambiaVoceRegola,
     preparaCassa, scriviInCassa, registroCassa,
     regolaVale, applicaRegole, suggerisciParola, testoGenerico, versoOpposto, movimentiEffettivi, saldi, riepilogoAnno,
     VOCE_DIVISA, quote, calcolaParti, dividi, unisci, divisioneSimile,

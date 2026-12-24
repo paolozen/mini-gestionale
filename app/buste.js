@@ -194,12 +194,29 @@
   }
   /* Costo noto: competenze più TFR maturato più contributi dell'azienda, se scritti. I rimborsi spese non sono paga. */
   const costo = (b) => round2(b.competenze - (b.rimborsi || 0) + (b.tfrMese || 0) + (b.contributiAzienda || 0));
+  /* Fondo TFR: l'ultima busta di ogni persona. Con tfrPagato il rapporto è finito e il fondo di quella persona
+     riparte da zero: contano solo le buste dei mesi dopo, se torna in azienda. Chi non ha buste da almeno due mesi,
+     mentre altri ne hanno, resta nel totale ma è segnalato: l'app non può sapere se il TFR è stato pagato. */
+  function fondoTFR(buste) {
+    const nome = (b) => b.nome.toLowerCase().replace(/\s+/g, ' ').trim(), cfDi = new Map(), persone = new Map();
+    buste.forEach((b) => { if (b.cf) cfDi.set(nome(b), b.cf); }); // le buste scritte a mano non hanno il codice fiscale
+    buste.forEach((b) => { const k = b.cf || cfDi.get(nome(b)) || nome(b); persone.set(k, [...(persone.get(k) || []), b]); });
+    const mesi = (m) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5)), ultimo = Math.max(0, ...buste.map((b) => mesi(b.mese)));
+    const r = { tfr: 0, persone: 0, tfrDaControllare: [] };
+    persone.forEach((sue) => {
+      const pagato = sue.filter((b) => b.tfrPagato).reduce((m, b) => (b.mese > m ? b.mese : m), '');
+      const vive = sue.filter((b) => b.mese > pagato).sort((a, b) => a.mese.localeCompare(b.mese)), con = vive.filter((b) => b.tfrFondo != null).pop();
+      if (!con) return;
+      r.tfr = round2(r.tfr + con.tfrFondo); r.persone++;
+      const fine = vive[vive.length - 1];
+      if (con.tfrFondo && ultimo - mesi(fine.mese) >= 2) r.tfrDaControllare.push({ nome: fine.nome, mese: fine.mese });
+    });
+    return r;
+  }
   function riepilogo(stato, anno) {
     const buste = (stato.buste || []), r = { daPagare: 0, aperte: 0, costo: 0, senzaContributi: 0, tfr: 0, persone: 0, mesi: [] };
     buste.forEach((b) => { const p = F.statoPagamento(stato, b); if (p.stato !== 'saldata') { r.aperte++; r.daPagare = round2(r.daPagare + p.residuo); } });
-    const ultime = new Map();
-    buste.filter((b) => b.mese.slice(0, 4) <= anno && b.tfrFondo != null).forEach((b) => { const k = b.cf || b.nome, u = ultime.get(k); if (!u || b.mese >= u.mese) ultime.set(k, b); });
-    ultime.forEach((b) => { r.tfr = round2(r.tfr + b.tfrFondo); r.persone++; });
+    Object.assign(r, fondoTFR(buste.filter((b) => b.mese.slice(0, 4) <= anno)));
     const mesi = new Map();
     buste.filter((b) => b.mese.startsWith(anno)).forEach((b) => {
       r.costo = round2(r.costo + costo(b)); if (b.contributiAzienda == null) r.senzaContributi++;

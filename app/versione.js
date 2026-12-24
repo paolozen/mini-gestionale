@@ -4,6 +4,10 @@
 (function (root) {
   'use strict';
   const VERSIONI = [
+    { numero: '0.12.0', data: '2026-12-24', novita: [
+      'Tre voci nuove per le società: versamenti dei soci in capitale, dividendi ai soci, trattamento di fine mandato. Se usi già il modello Piccola impresa, le aggiungi con un pulsante in Voci e regole.',
+      'Fondo TFR: quando una persona lascia l\'azienda e il TFR è stato pagato, metti la spunta sulla sua ultima busta e il totale si aggiorna. Se qualcuno non ha buste da almeno due mesi, l\'app te lo segnala.',
+      'Corretto: una busta scritta a mano non fa più contare due volte il fondo TFR di chi ha già buste lette da PDF.'] },
     { numero: '0.11.0', data: '2026-12-23', novita: [
       'Puoi condividere i numeri con chi non usa il gestionale: in Esporta e backup scegli tra Sintesi, Andamento completo e Incassi e pagamenti. L\'app crea una pagina di sola lettura, con l\'anteprima prima di salvarla.',
       'Corretto: nella scheda Fatture le note di credito aperte si tolgono dal totale da pagare o da incassare. Prima si sommavano.'] },

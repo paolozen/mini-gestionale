@@ -1437,6 +1437,7 @@
         <h2>Voci</h2>
         <p class="tenue">Le sottovoci servono a vedere il dettaglio di una voce, per esempio i tipi di ricavo. Sono facoltative e il totale della voce le comprende.${conBilancio ? ' La colonna Bilancio indica la riga del conto economico (articolo 2425 del codice civile): è un\'indicazione per il commercialista, che può correggerla.' : ''}</p>
         ${!stato.sottovociPronte && C.modelloDi(stato) ? '<p><button class="pulsante" id="svPronte">Aggiungi le sottovoci pronte</button> <span class="tenue piccolo">Le classificazioni già fatte non cambiano. Poi puoi rinominarle o toglierle.</span></p>' : ''}
+        ${conBilancio && !stato.vociSocieta && C.vociSocietaMancanti(stato).length ? `<p><button class="pulsante" id="vSocieta">Aggiungi le voci per le società</button> <span class="tenue piccolo">${C.vociSocietaMancanti(stato).map((x) => esc(x.nome)).join(', ')}. Le classificazioni già fatte non cambiano.</span></p>` : ''}
         <table><thead><tr><th>Codice</th><th>Nome</th><th>Tipo</th><th>Gruppo</th>${conBilancio ? '<th>Bilancio</th>' : ''}<th class="num">Movimenti</th><th></th></tr></thead><tbody>
           ${stato.voci.filter((v) => !v.madre || vociAperte.has(v.madre)).map((v) => `<tr data-voce="${v.id}" class="${v.madre ? 'sottovoce' : ''}"><td><input type="text" class="vCod" aria-label="Codice di ${esc(v.nome)}" value="${esc(v.codice)}" size="7"></td><td><input type="text" class="vNome" value="${esc(v.nome)}" size="38" aria-label="Nome della voce ${esc(v.codice)}">${C.sottovoci(stato, v.id).length ? `<div>${freccia(v.id, v.nome)}<span class="tenue piccolo">${C.sottovoci(stato, v.id).length} sottovoci</span></div>` : ''}</td>
             <td><span class="etichetta-tipo ${v.tipo}">${v.tipo}</span></td><td class="piccolo">${v.madre ? '' : esc(v.gruppo)}</td>${conBilancio ? `<td>${v.tipo === 'giroconto' ? '' : `<input type="text" class="vCc" value="${esc(C.bilancio(stato, v))}" size="5" aria-label="Voce di bilancio di ${esc(v.nome)}">`}</td>` : ''}<td class="num">${usoTot(v)}</td>
@@ -1462,6 +1463,7 @@
       salva(); disegna(); avviso(`Regola cambiata: ${n} movimenti spostati.`);
     }));
     if ($('#svPronte')) $('#svPronte').onclick = () => { const n = C.aggiungiSottovociPronte(stato); salva(); disegna(); avviso(`${n} sottovoci aggiunte.`); };
+    if ($('#vSocieta')) $('#vSocieta').onclick = () => { const n = C.aggiungiVociSocieta(stato); stato.vociSocieta = true; salva(); disegna(); avviso(n === 1 ? '1 voce aggiunta.' : `${n} voci aggiunte.`); };
     collegaFrecce();
     $$('tr[data-voce]').forEach((tr) => {
       const v = stato.voci.find((x) => x.id === tr.dataset.voce);
@@ -1793,6 +1795,7 @@
         <div class="indicatore"><div class="etichetta">Costo del personale ${anno}</div><div class="valore">${euro(r.costo)} €</div><div class="nota">${r.senzaContributi ? `parziale: in ${r.senzaContributi} buste mancano i contributi dell'azienda` : 'con TFR e contributi dell\'azienda'}</div></div>
         <div class="indicatore"><div class="etichetta">Fondo TFR</div><div class="valore">${euro(r.tfr)} €</div><div class="nota">${r.persone ? `dalle ultime buste di ${r.persone === 1 ? '1 persona' : r.persone + ' persone'}` : 'compare dopo la prima busta'}</div></div>
       </div>
+      ${r.tfrDaControllare.length ? `<div class="aiuto" id="tfrDaControllare" style="margin-bottom:18px"><b>Fondo TFR da controllare.</b> ${r.tfrDaControllare.map((x) => `${esc(x.nome)}: ultima busta di ${esc(B.nomeMese(x.mese))}`).join('; ')}. Se il rapporto è finito e il TFR è stato pagato, apri "Dettagli" di quella busta e metti la spunta su "Rapporto finito, TFR pagato".</div>` : ''}
       <div class="pannello">
         <div class="testa-adempimenti"><h2>Buste paga ${anno}</h2>
           <div class="modulo"><label class="pulsante primario">Leggi PDF<input type="file" id="pPdf" accept=".pdf" multiple class="file-nascosto"></label>
@@ -1820,6 +1823,7 @@
         ${CAMPI_BUSTA.filter(([k]) => b[k] || k === 'contributiAzienda').map(([k, n]) => `<tr><td>${n}</td><td class="num">${b[k] == null ? 'da scrivere' : euro(b[k])}</td></tr>`).join('')}
         <tr class="totale"><td>Costo${b.contributiAzienda == null ? ' (senza contributi dell\'azienda)' : ''}</td><td class="num">${euro(B.costo(b))}</td></tr></tbody></table>
         ${b.file ? `<p class="piccolo">File: ${esc(b.file)}</p>` : ''}
+        <p><label><input type="checkbox" id="pTfrPagato" ${b.tfrPagato ? 'checked' : ''}> Rapporto finito, TFR pagato</label> <span class="tenue piccolo">Toglie questa persona dal fondo TFR. Mettila sull'ultima busta.</span></p>
         <div class="modulo"><button class="pulsante piccolo" id="pModifica">Modifica</button><button class="pulsante piccolo pericolo" id="pTogli">Togli la busta</button></div></div>
         <div><h3>${p.movimenti.length ? 'Pagata con' : 'Nessun bonifico abbinato'}</h3>
         ${p.movimenti.length ? `<ul class="elenco-movimenti">${p.movimenti.map((m) => riga(m, `<button class="pulsante piccolo" data-separa-busta="${m.id}">Separa</button>`)).join('')}</ul>` : ''}
@@ -1879,6 +1883,7 @@
     if (b && $('#pModifica')) {
       $$('[data-abbina-busta]').forEach((x) => (x.onclick = () => { F.abbina(stato, b, x.dataset.abbinaBusta); salva(); disegna(); }));
       $$('[data-separa-busta]').forEach((x) => (x.onclick = () => { F.separa(stato, b, x.dataset.separaBusta); salva(); disegna(); }));
+      $('#pTfrPagato').onchange = (e) => { if (e.target.checked) b.tfrPagato = true; else delete b.tfrPagato; salva(); disegna(); avviso(b.tfrPagato ? `${b.nome} non conta più nel fondo TFR.` : `${b.nome} conta di nuovo nel fondo TFR.`); };
       $('#pModifica').onclick = () => { moduloBusta = { ...b }; disegna(); $('#moduloBusta').scrollIntoView({ block: 'center' }); };
       $('#pTogli').onclick = () => { if (!confirm(`Tolgo la busta di ${b.nome}, ${b.mensilita.toLowerCase()}?`)) return; B.togli(stato, b); bustaAperta = null; moduloBusta = null; salva(); disegna(); };
     }
