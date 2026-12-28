@@ -770,6 +770,25 @@
     righe.forEach((r, i) => { if (!sottoZero && r.saldo < 0 && (!righe[i + 1] || righe[i + 1].dataC !== r.dataC)) sottoZero = { data: r.dataC, saldo: r.saldo }; });
     return { righe, saldo, sottoZero };
   }
+  /* Le righe del registro di cassa di un anno, pronte per Excel: dal saldo di apertura ai totali, in ordine di data.
+     Un movimento diviso resta su una riga sola, altrimenti il saldo progressivo non si leggerebbe. */
+  function elencoCassa(stato, contoId, anno) {
+    const conto = stato.conti.find((c) => c.id === contoId), { righe } = registroCassa(stato, contoId);
+    const prima = righe.filter((r) => r.dataC.slice(0, 4) < anno), dentro = righe.filter((r) => r.dataC.startsWith(anno));
+    const apertura = prima.length ? prima[prima.length - 1].saldo : Number(conto.saldoIniziale) || 0;
+    const inizio = conto.dataSaldoIniziale && conto.dataSaldoIniziale > anno + '-01-01' ? conto.dataSaldoIniziale : anno + '-01-01';
+    const nome = (id) => { const v = stato.voci.find((x) => x.id === id); return v ? nomeVoce(stato, v) : 'DA CLASSIFICARE'; };
+    const somma = (segno) => round2(dentro.reduce((t, r) => t + (r.importo * segno > 0 ? Math.abs(r.importo) : 0), 0));
+    return [
+      { data: inizio, descrizione: 'Saldo iniziale', voce: '', entrata: null, uscita: null, saldo: apertura, nota: '' },
+      ...dentro.map((r) => ({
+        data: r.dataC, descrizione: r.specchio ? (r.importo > 0 ? 'Prelievo dalla banca' : 'Versamento in banca') : r.descrizione,
+        voce: r.parti ? quote(r).map((q) => `${nome(q.voceId)}: ${Math.abs(q.importo).toFixed(2).replace('.', ',')} €`).join('; ') : nome(r.voceId),
+        entrata: r.importo > 0 ? r.importo : null, uscita: r.importo < 0 ? -r.importo : null, saldo: r.saldo, nota: r.nota || '',
+      })),
+      { data: '', descrizione: 'Totale ' + anno, voce: '', entrata: somma(1), uscita: somma(-1), saldo: dentro.length ? dentro[dentro.length - 1].saldo : apertura, nota: '' },
+    ];
+  }
 
   function importa(stato, contoId, movimenti, nomeFile) {
     const { daAggiungere, doppioni } = separaDoppioni(stato.movimenti, contoId, movimenti);
@@ -784,7 +803,7 @@
     uid, round2, norm, pulisci, parseDate, parseAmount, parseCSV, leggiFile,
     trovaIntestazione, mappaturaAutomatica, costruisciMovimenti, separaDoppioni,
     madreDi, sottovoci, nomeVoce, bilancio, aggiungiSottovoce, togliVoce, aggiungiSottovociPronte, vociSocietaMancanti, aggiungiVociSocieta, modelloDi, aggiungiRegola, cambiaVoceRegola,
-    preparaCassa, scriviInCassa, registroCassa,
+    preparaCassa, scriviInCassa, registroCassa, elencoCassa,
     regolaVale, applicaRegole, suggerisciParola, testoGenerico, versoOpposto, movimentiEffettivi, saldi, riepilogoAnno,
     VOCE_DIVISA, quote, calcolaParti, dividi, unisci, divisioneSimile,
     gruppiDaClassificare, classificaGruppo, annullaGruppo, gruppoDaElenco, sembraPayPal, passiAvvio, serveBackup, aggiungiRegoleComuni, nomeEmittente,

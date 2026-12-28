@@ -1380,12 +1380,13 @@
           <button class="pulsante" id="kvOk">Confronta</button>
           ${ver ? (diff === 0 ? `<span class="ok">✓ al ${dataIt(ver.data)} torna al centesimo</span>` : `<span class="ko">al ${dataIt(ver.data)} ${diff < 0 ? 'mancano' : 'ci sono in più'} ${euro(Math.abs(diff))} €</span>`) : ''}</div></div>
       <div class="pannello"><h2>Movimenti di cassa ${anno}</h2>
+        ${righe.length ? '<div class="riga-filtri"><button class="pulsante" id="kExcel">Esporta in Excel</button></div>' : ''}
         ${righe.length ? `<div class="tabella-scorre"><table><thead><tr><th>Data</th><th>Descrizione</th><th>Voce</th><th class="num">Importo €</th><th class="num">Saldo €</th><th></th></tr></thead><tbody>
           ${righe.slice(0, MAX).map((r) => `<tr><td>${dataIt(r.dataC)}</td><td class="desc" title="${esc(r.descrizione)}">${r.specchio ? `<span class="etichetta-tipo">dalla banca</span> ${r.importo > 0 ? 'Prelievo' : 'Versamento'}` : esc(r.descrizione)}</td>
             <td class="piccolo">${r.parti ? 'divisa su più voci' : r.voceId ? esc(nomeDi(r.voceId)) : '<span class="ko">da classificare</span>'}</td>
             <td class="num ${r.importo >= 0 ? 'pos' : 'neg'}">${euro(r.importo)}</td><td class="num">${euro(r.saldo)}</td>
             <td>${r.aMano ? `<button class="pulsante piccolo pericolo" data-togli-cassa="${r.id}">Togli</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
-          ${righe.length > MAX ? `<p class="tenue">Mostro gli ultimi ${MAX}. Gli altri sono nella scheda Movimenti.</p>` : ''}` : `<p class="tenue">Nessun movimento nel ${anno}.</p>`}
+          ${righe.length > MAX ? `<p class="tenue">Mostro gli ultimi ${MAX}. Nel file Excel ci sono tutti.</p>` : ''}` : `<p class="tenue">Nessun movimento nel ${anno}.</p>`}
       </div>`;
     if ($('#kConto')) $('#kConto').onchange = (e) => { cassaForm.conto = e.target.value; disegna(); };
     $('#kData').onchange = (e) => { cassaForm.data = e.target.value; };
@@ -1401,6 +1402,7 @@
       salva(); disegna(); $('#kImporto').focus(); avviso(`${entrata ? 'Incasso' : 'Spesa'} di ${euro(Math.abs(r.movimento.importo))} € aggiunt${entrata ? 'o' : 'a'}.`);
     };
     $('#kAggiungi').onclick = aggiungi;
+    if ($('#kExcel')) $('#kExcel').onclick = () => esportaCassa(cassa);
     ['#kImporto', '#kDesc'].forEach((x) => ($(x).onkeydown = (e) => { if (e.key === 'Enter') aggiungi(); }));
     $('#kvOk').onclick = () => {
       const data = $('#kvData').value, saldo = C.parseAmount($('#kvSaldo').value);
@@ -2028,6 +2030,15 @@
     Object.assign(stato, { ultimoBackup: s.ultimoBackup || del.toISOString(), daSalvare: false, importatoDopoBackup: false, backupRimandato: null });
     salva(false);
     scheda = 'cruscotto'; disegna(); return true;
+  }
+  function esportaCassa(cassa) {
+    const X = window.XLSX, fogli = X.utils.book_new();
+    const ws = X.utils.json_to_sheet(C.elencoCassa(stato, cassa.id, anno).map((r) => ({
+      Data: dataIt(r.data), Descrizione: r.descrizione, Voce: r.voce, 'Entrata €': r.entrata, 'Uscita €': r.uscita, 'Saldo €': r.saldo, Nota: r.nota })));
+    ws['!cols'] = [{ wch: 11 }, { wch: 40 }, { wch: 44 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 30 }];
+    Object.keys(ws).forEach((k) => { if (/^[DEF]\d+$/.test(k) && ws[k].t === 'n') ws[k].z = '#,##0.00'; });
+    X.utils.book_append_sheet(fogli, ws, 'Cassa');
+    X.writeFile(fogli, `${stato.azienda.nome} - ${cassa.nome} ${anno}.xlsx`);
   }
   function esportaExcel() {
     const X = window.XLSX;

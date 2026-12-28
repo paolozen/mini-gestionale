@@ -4,6 +4,8 @@
 (function (root) {
   'use strict';
   const VERSIONI = [
+    { numero: '0.13.0', data: '2026-12-28', novita: [
+      'Nella scheda Cassa puoi esportare in Excel i movimenti dell\'anno, con saldo iniziale, entrate, uscite, saldo dopo ogni movimento e totali.'] },
     { numero: '0.12.0', data: '2026-12-24', novita: [
       'Tre voci nuove per le società: versamenti dei soci in capitale, dividendi ai soci, trattamento di fine mandato. Se usi già il modello Piccola impresa, le aggiungi con un pulsante in Voci e regole.',
       'Fondo TFR: quando una persona lascia l\'azienda e il TFR è stato pagato, metti la spunta sulla sua ultima busta e il totale si aggiorna. Se qualcuno non ha buste da almeno due mesi, l\'app te lo segnala.',

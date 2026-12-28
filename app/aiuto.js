@@ -60,6 +60,7 @@ window.AIUTO = [
     <p><b>Incassi e spese.</b> A fine giornata scrivi il totale incassato in contanti. Lascia fuori i pagamenti con carta: arrivano con l'estratto della banca e li conteresti due volte.</p>
     <p><b>Versamenti e prelievi.</b> Importa i movimenti della banca e l'app li riporta in cassa. Se la banca usa una descrizione che l'app non riconosce, assegna a quel movimento la voce "Contanti versati in banca o prelevati". Non riscriverli nella scheda Cassa.</p>
     <p><b>Contare i contanti.</b> Scrivi quanto c'è in cassa e l'app ti dice se manca qualcosa. Ti avvisa anche se il saldo di un giorno va sotto zero.</p>
+    <p><b>Esportare i movimenti.</b> Sopra l'elenco premi "Esporta in Excel". Il file contiene tutti i movimenti di cassa dell'anno scelto in alto a destra, con il saldo iniziale, il saldo dopo ogni movimento e i totali. Se hai più casse, esporta quella che stai guardando.</p>
     <p class="aiuto"><b>Attenzione.</b> La scheda Cassa non sostituisce il registratore telematico né il registro dei corrispettivi. Gli importi comprendono l'IVA.</p>`],
   ['fatture', 'Fatture ricevute ed emesse', `
     <p>Nella scheda Fatture tieni il registro delle fatture che ricevi dai fornitori e di quelle che emetti ai clienti. Per ognuna vedi quanto resta da pagare o da incassare e se è scaduta.</p>

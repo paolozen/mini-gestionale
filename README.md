@@ -1,5 +1,5 @@
 # Mini gestionale
 
-Versione 0.12.0. File generati automaticamente.
+Versione 0.13.0. File generati automaticamente.
 
 Tutti i diritti riservati. Le librerie in `app/vendor` hanno le loro licenze.
