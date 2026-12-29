@@ -4,6 +4,12 @@
 (function (root) {
   'use strict';
   const VERSIONI = [
+    { numero: '0.14.0', data: '2026-12-29', novita: [
+      'L\'app abbina anche le fatture emesse fino a 15 giorni dopo il pagamento, come al ristorante, se trova lo stesso importo e il nome del fornitore. Cerca gli abbinamenti anche dopo l\'importazione della banca e quando aggiungi una fattura a mano.',
+      'Una fattura senza voce prende quella del movimento che la paga: non devi più sceglierla due volte.',
+      'Se un\'uscita della banca è uguale al totale delle spese della carta, nella scheda Classifica l\'app ti chiede se è l\'addebito della carta. Con un clic eviti di contare due volte le spese.',
+      'Fatture in dollari o altra valuta: l\'app cerca il pagamento tra i movimenti e ti propone l\'importo in euro.',
+      'Se separi una fattura da un movimento, l\'app non li abbina di nuovo da sola.'] },
     { numero: '0.13.0', data: '2026-12-28', novita: [
       'Nella scheda Cassa puoi esportare in Excel i movimenti dell\'anno, con saldo iniziale, entrate, uscite, saldo dopo ogni movimento e totali.'] },
     { numero: '0.12.0', data: '2026-12-24', novita: [

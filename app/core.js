@@ -727,6 +727,35 @@
     return conto;
   }
 
+  /* Addebiti della carta non riconosciuti: un'uscita della banca uguale al totale delle spese della carta con quella
+     data di addebito (o, se la carta non la indica, del mese prima). Lasciata così, conta le spese due volte.
+     Restituisce proposte da confermare: [{ movimento, carta, voceId, spese }]. */
+  function addebitiDaRiconoscere(stato) {
+    const banche = new Set(stato.conti.filter((c) => c.tipo === 'banca').map((c) => c.id));
+    const presi = new Set((stato.fatture || []).concat(stato.buste || []).flatMap((f) => f.movimenti)), no = new Set(stato.addebitiEsclusi || []);
+    const giorno = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+    const out = [];
+    stato.conti.filter((c) => c.tipo === 'carta').forEach((carta) => {
+      const voce = stato.voci.find((v) => v.contoCollegatoId === carta.id);
+      if (!voce) return;
+      const gruppi = new Map();
+      stato.movimenti.filter((m) => m.contoId === carta.id).forEach((m) => {
+        const k = m.dataCassa || m.data.slice(0, 7), g = gruppi.get(k) || { totale: 0, spese: 0 };
+        g.totale = round2(g.totale + m.importo); g.spese++; gruppi.set(k, g);
+      });
+      gruppi.forEach((g, k) => {
+        if (g.totale >= 0) return;
+        const fineMese = k.length === 7 ? new Date(Date.UTC(+k.slice(0, 4), +k.slice(5), 0)).toISOString().slice(0, 10) : null;
+        const da = fineMese || giorno(k, -5), a = fineMese ? giorno(fineMese, 40) : giorno(k, 5);
+        const uguali = stato.movimenti.filter((m) => banche.has(m.contoId) && Math.abs(m.importo - g.totale) < 0.005 && dataContabile(m) >= da && dataContabile(m) <= a);
+        if (uguali.some((m) => m.voceId === voce.id)) return; // questo addebito è già a posto
+        uguali.filter((m) => m.origine !== 'manuale' && !presi.has(m.id) && !no.has(m.id) && !out.some((x) => x.movimento === m))
+          .forEach((movimento) => out.push({ movimento, carta, voceId: voce.id, spese: g.spese }));
+      });
+    });
+    return out;
+  }
+
   // ---------- cassa contanti ----------
   /* I contanti si scrivono a mano. Versamenti e prelievi invece arrivano dalla banca: la voce collegata
      alla cassa crea da sola il movimento opposto, come per l'addebito di una carta.
@@ -803,7 +832,7 @@
     uid, round2, norm, pulisci, parseDate, parseAmount, parseCSV, leggiFile,
     trovaIntestazione, mappaturaAutomatica, costruisciMovimenti, separaDoppioni,
     madreDi, sottovoci, nomeVoce, bilancio, aggiungiSottovoce, togliVoce, aggiungiSottovociPronte, vociSocietaMancanti, aggiungiVociSocieta, modelloDi, aggiungiRegola, cambiaVoceRegola,
-    preparaCassa, scriviInCassa, registroCassa, elencoCassa,
+    addebitiDaRiconoscere, preparaCassa, scriviInCassa, registroCassa, elencoCassa,
     regolaVale, applicaRegole, suggerisciParola, testoGenerico, versoOpposto, movimentiEffettivi, saldi, riepilogoAnno,
     VOCE_DIVISA, quote, calcolaParti, dividi, unisci, divisioneSimile,
     gruppiDaClassificare, classificaGruppo, annullaGruppo, gruppoDaElenco, sembraPayPal, passiAvvio, serveBackup, aggiungiRegoleComuni, nomeEmittente,

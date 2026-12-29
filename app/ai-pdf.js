@@ -114,7 +114,7 @@ Non inventare: un campo che non trovi resta vuoto o a 0.`;
     const valuta = String(x.valuta || 'EUR').toUpperCase().trim() || 'EUR';
     const estera = valuta !== 'EUR';
     const tot = importo(x.totale);
-    if (estera) avvisi.push(`Importi in ${valuta}: scrivi il totale in euro, come è stato addebitato.`);
+    if (estera) avvisi.push(`Importi in ${valuta}: serve il totale in euro, come è stato addebitato. Sceglilo tra i movimenti proposti o scrivilo.`);
     if (!tot && !estera) avvisi.push("L'AI non ha trovato il totale.");
     const data = dataValida(x.data);
     if (!data) avvisi.push("L'AI non ha trovato la data.");
@@ -129,6 +129,7 @@ Non inventare: un campo che non trovi resta vuoto o a 0.`;
         numero: String(x.numero || '').trim(), data, scadenza: dataValida(x.scadenza),
         totale: estera ? '' : tot, iva: estera ? '' : importo(x.iva), ritenuta: estera ? '' : importo(x.ritenuta),
         voceId: voce ? voce.id : null, nota,
+        ...(estera ? { valuta, totaleValuta: tot, ivaValuta: importo(x.iva), ritenutaValuta: importo(x.ritenuta) } : {}),
       },
       avvisi,
     };

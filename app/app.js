@@ -36,6 +36,7 @@
   // modifica=false per ciò che non riguarda i dati (anno scelto, guida, backup)
   function salva(modifica = true) {
     if (!stato) return;
+    window.Fatture.aggiornaVoci(stato);
     modifiche++;
     if (cartella) {
       note.sporco = true;
@@ -634,11 +635,23 @@
     el.focus({ preventScroll: true });
     (el.closest('tr') || el).scrollIntoView({ block: 'nearest' });
   }
+  // addebiti della carta che la banca chiama con un altro nome: l'app li propone, chi la usa conferma
+  function bannerAddebiti() {
+    return C.addebitiDaRiconoscere(stato).map(({ movimento: m, carta, spese }) => `<div class="aiuto addebito-carta" data-addebito="${m.id}" style="margin:0 0 14px"><b>È l'addebito di ${esc(carta.nome)}?</b> Il ${dataIt(C.dataContabile(m))} sono usciti dalla banca ${euro(-m.importo)} € ("${esc(m.descrizione)}"), quanto ${spese === 1 ? 'la spesa' : `le ${spese} spese`} della carta. Se è lo stesso pagamento, conferma: altrimenti lo conti due volte.
+      <span class="modulo" style="margin-top:8px"><button class="pulsante piccolo primario" data-addebito-si>Sì, è l'addebito</button><button class="pulsante piccolo" data-addebito-no>No, è un'altra spesa</button></span></div>`).join('');
+  }
+  function collegaAddebiti() {
+    $$('[data-addebito]').forEach((div) => {
+      const x = C.addebitiDaRiconoscere(stato).find((y) => y.movimento.id === div.dataset.addebito);
+      $('[data-addebito-si]', div).onclick = () => { Object.assign(x.movimento, { voceId: x.voceId, origine: 'manuale' }); annullabile = null; salva(); disegna(); avviso('Addebito riconosciuto: le spese della carta contano una volta sola.'); };
+      $('[data-addebito-no]', div).onclick = () => { stato.addebitiEsclusi = (stato.addebitiEsclusi || []).concat(x.movimento.id); salva(); disegna(); };
+    });
+  }
   function disegnaClassifica() {
     const gruppi = C.gruppiDaClassificare(stato);
     const conti = new Map(stato.conti.map((c) => [c.id, c.nome]));
     const n = gruppi.reduce((s, g) => s + g.movimenti.length, 0);
-    const fatto = bannerAnnulla();
+    const fatto = bannerAnnulla() + bannerAddebiti();
     if (!n) {
       $('#contenuto').innerHTML = `<div class="pannello">${fatto}<h2>Classifica</h2><p>${stato.movimenti.length ? 'Tutti i movimenti sono classificati. Per rivederli o correggerli vai alla scheda Movimenti.' : 'Qui compariranno i movimenti da classificare, dopo la prima importazione.'}</p><button class="pulsante primario" data-scheda="${stato.movimenti.length ? 'cruscotto' : 'importa'}">${stato.movimenti.length ? 'Vai al cruscotto' : 'Importa i movimenti'}</button></div>`;
     } else {
@@ -657,7 +670,7 @@
         </tbody></table></div>
       </div>`;
     }
-    collegaAnnulla(); collegaDivisione();
+    collegaAnnulla(); collegaDivisione(); collegaAddebiti();
     if ($('#gComuni')) $('#gComuni').onclick = () => { C.aggiungiRegoleComuni(stato); const k = C.applicaRegole(stato); salva(); disegna(); avviso(`${k} movimenti classificati.`); };
     $$('tr[data-gruppo]').forEach((tr) => {
       const g = gruppi[Number(tr.dataset.gruppo)];
@@ -1254,11 +1267,12 @@
       conto.mappatura = { intestazioni: intest.join('|'), mappa: JSON.parse(JSON.stringify(mappa)) };
       const esito = C.importa(stato, conto.id, movimenti, file);
       if (esito.aggiunti) { stato.importatoDopoBackup = true; stato.backupRimandato = null; }
+      const abbinate = esito.aggiunti ? F.abbinaAutomatico(stato, { soloNome: true }) : 0;
       importazione = null; salva();
       const anni = C.anniPresenti(stato); if (!anni.includes(anno) && anni.length) anno = anni[anni.length - 1];
       annullabile = null;
-      scheda = stato.movimenti.some((m) => !m.voceId) ? 'classifica' : 'cruscotto'; disegna();
-      avviso(`Importati ${esito.aggiunti} movimenti, ${esito.classificati} classificati dalle regole.`);
+      scheda = stato.movimenti.some((m) => !m.voceId) || C.addebitiDaRiconoscere(stato).length ? 'classifica' : 'cruscotto'; disegna();
+      avviso(`Importati ${esito.aggiunti} movimenti, ${esito.classificati} classificati dalle regole${abbinate ? `, ${abbinate === 1 ? '1 fattura abbinata' : `${abbinate} fatture abbinate`}` : ''}.`);
     };
   }
 
@@ -1523,6 +1537,7 @@
   }
   function disegnaFatture() {
     stato.fatture = stato.fatture || [];
+    F.aggiornaVoci(stato); // archivi di prima: le fatture già abbinate prendono la voce del movimento
     if (filtriF.anno === null) filtriF.anno = anno;
     const oggi = oggiISO(), r = F.riepilogo(stato, oggi), elenco = fattureFiltrate();
     const anni = [...new Set(stato.fatture.map((f) => f.data.slice(0, 4)).filter(Boolean).concat(anno))].sort().reverse();
@@ -1540,7 +1555,7 @@
           <div class="modulo"><label class="pulsante primario">Carica XML<input type="file" id="fXml" accept=".xml,.p7m,.zip" multiple class="file-nascosto"></label>
             <button class="pulsante" id="fNuova">Aggiungi a mano</button>
             ${modAI() ? (modAI().configurato() ? `<label class="pulsante">Leggi PDF con l'AI<input type="file" id="fPdfAI" accept=".pdf" multiple class="file-nascosto"></label>` : `<button class="pulsante" id="fPdfAIImposta">Leggi PDF con l'AI</button>`) : ''}
-            <button class="pulsante" id="fAuto" title="Abbina solo i casi sicuri: stesso importo e nome della controparte nel movimento">Abbina in automatico</button></div></div>
+            <button class="pulsante" id="fAuto" title="Abbina solo i casi sicuri: stesso importo e nome della controparte nel movimento, oppure un solo movimento possibile">Abbina in automatico</button></div></div>
         <p class="tenue piccolo">Carica gli XML delle fatture elettroniche, anche firmati (.p7m) o in uno zip scaricato dal cassetto fiscale. Le fatture in PDF si registrano a mano${modAI() ? ` oppure si fanno leggere all'AI (<a href="#" id="fAIImp">${modAI().impostazioni().fornita ? 'come funziona' : 'impostazioni'}</a>)` : ''}.</p>
         ${modAI() && impostazioniAI ? pannelloAI() : ''}
         ${letturaAI ? `<div class="aiuto" id="aiStato" role="status" style="margin:0 0 12px">${testoLetturaAI()}</div>` : ''}
@@ -1603,7 +1618,7 @@
       <div><h3>${p.movimenti.length ? (p.stato === 'saldata' ? 'Saldata con' : 'Abbinata a') : `Nessun ${verbo} abbinato`}</h3>
         ${p.movimenti.length ? `<ul class="elenco-movimenti">${p.movimenti.map((m) => riga(m, `<button class="pulsante piccolo" data-separa="${m.id}">Separa</button>`)).join('')}</ul>` : ''}
         ${p.stato === 'saldata' ? '' : `
-          <h3>${cand.length ? `Movimenti da ${euro(p.residuo)} € che possono esserne il ${verbo}` : `Nessun movimento da ${euro(p.residuo)} € dopo la data della fattura`}</h3>
+          <h3>${cand.length ? `Movimenti da ${euro(p.residuo)} € che possono esserne il ${verbo}` : `Nessun movimento da ${euro(p.residuo)} € in date vicine alla fattura`}</h3>
           ${cand.length ? `<ul class="elenco-movimenti">${cand.slice(0, 8).map((c) => riga(c.m, `<button class="pulsante piccolo primario" data-abbina="${c.m.id}">Abbina</button>`)).join('')}</ul>` : ''}
           <div class="modulo" style="margin-top:10px"><label class="campo" for="fAltri">Cerca tra gli altri movimenti (pagamenti in più rate, importi diversi)<input type="search" id="fAltri" value="${esc(altriMovimenti)}" placeholder="es. il nome della controparte"></label></div>
           ${altri.length ? `<ul class="elenco-movimenti">${altri.map((c) => riga(c.m, `<button class="pulsante piccolo" data-abbina="${c.m.id}">Abbina</button>`)).join('')}</ul>` : t ? '<p class="tenue piccolo">Nessun movimento con questo testo.</p>' : ''}`}
@@ -1629,6 +1644,8 @@
         <label class="campo" for="mScadenza">Scadenza<input type="date" id="mScadenza" value="${esc(f.scadenza)}"></label>
         <label class="campo" for="mVoce">Voce<select id="mVoce">${opzioniVoci(f.voceId, f.direzione ? tipoVoce(f) : null)}</select></label>
       </div>
+      <div class="modulo" style="margin-top:8px"><button class="pulsante piccolo" id="mCercaEuro">Cerca l'importo tra i movimenti</button><span class="tenue piccolo">Utile per le fatture in dollari o altra valuta: prende gli euro usciti dalla banca.</span></div>
+      <div id="mProposte" role="status"></div>
       <div class="modulo" style="margin-top:10px">
         <label class="campo" for="mFile">File (ne resta solo il nome)<input type="text" id="mFile" value="${esc(f.file)}" size="30" placeholder="es. Zapier invoice 2027-01.pdf"></label>
         <label class="pulsante piccolo">Scegli il PDF<input type="file" id="mPdf" accept=".pdf,image/*" class="file-nascosto"></label>
@@ -1685,6 +1702,26 @@
     }
     if (moduloFattura) {
       $('#mPdf').onchange = (e) => { if (e.target.files[0]) $('#mFile').value = e.target.files[0].name; };
+      let movScelto = null; // movimento da cui viene l'importo in euro: si abbina quando si salva
+      const cercaEuro = () => {
+        const x = moduloFattura, dati = { direzione: $('#mDir').value, tipoDoc: $('#mNota').checked ? 'TD04' : 'TD01', controparte: $('#mControparte').value.trim(), data: $('#mData').value, valuta: x.valuta, totaleValuta: x.totaleValuta };
+        const conti = new Map(stato.conti.map((c) => [c.id, c.nome])), proposte = F.proposteInEuro(stato, dati);
+        $('#mProposte').innerHTML = !dati.controparte || !dati.data ? '<p class="tenue piccolo">Scrivi prima fornitore o cliente e data.</p>'
+          : !proposte.length ? '<p class="tenue piccolo">Nessun movimento con questo nome in date vicine. Se la banca non è ancora importata, importala prima; altrimenti scrivi tu il totale in euro.</p>'
+          : `<ul class="elenco-movimenti">${proposte.map(({ m }) => `<li><span>${dataIt(m.data)}</span><span class="piccolo">${esc(conti.get(m.contoId) || '')}</span><span class="desc" title="${esc(m.descrizione)}">${esc(m.descrizione)}</span><span class="num ${m.importo >= 0 ? 'pos' : 'neg'}">${euro(m.importo)}</span><button class="pulsante piccolo primario" data-usa-euro="${m.id}">Usa ${euro(Math.abs(m.importo))} €</button></li>`).join('')}</ul>`;
+        $$('[data-usa-euro]').forEach((b) => (b.onclick = () => {
+          const m = stato.movimenti.find((y) => y.id === b.dataset.usaEuro), totale = Math.abs(m.importo), scrivi = (n) => (n ? n.toFixed(2).replace('.', ',') : '');
+          movScelto = m.id; $('#mTotale').value = scrivi(totale);
+          if (x.totaleValuta) { // IVA in proporzione, al cambio che risulta dal pagamento
+            const cambio = totale / (x.totaleValuta - (x.ritenutaValuta || 0));
+            $('#mTotale').value = scrivi(x.totaleValuta * cambio); $('#mIva').value = scrivi((x.ivaValuta || 0) * cambio); $('#mRitenuta').value = scrivi((x.ritenutaValuta || 0) * cambio);
+          }
+          avviso('Importo in euro inserito. Quando salvi, la fattura si abbina a questo movimento.');
+          $('#mTotale').focus();
+        }));
+      };
+      $('#mCercaEuro').onclick = cercaEuro;
+      if (moduloFattura.valuta) cercaEuro();
       const voceAdatta = () => { $('#mVoce').innerHTML = opzioniVoci($('#mVoce').value, tipoVoce({ direzione: $('#mDir').value, tipoDoc: $('#mNota').checked ? 'TD04' : 'TD01' })); };
       $('#mDir').onchange = voceAdatta; $('#mNota').onchange = voceAdatta;
       $('#mChiudi').onclick = () => { moduloFattura = null; prossimaAI(); disegna(); };
@@ -1697,14 +1734,21 @@
           scadenza: $('#mScadenza').value, file: $('#mFile').value.trim(), nota: $('#mNotaTesto').value.trim(),
         };
         const voceId = $('#mVoce').value || null;
+        // il movimento scelto per l'importo, se l'importo è rimasto quello; altrimenti i soli casi sicuri
+        const pagaCon = (f) => {
+          const m = movScelto && stato.movimenti.find((y) => y.id === movScelto);
+          if (m && !f.movimenti.length && Math.abs(Math.abs(m.importo) - f.daPagare) < 0.011 && Math.sign(m.importo) === F.segnoAtteso(f)) F.abbina(stato, f, m.id);
+          else F.abbinaAutomatico(stato, { soloNome: true });
+        };
         if (moduloFattura.id) { // modifica: si ricalcolano gli importi e si tengono gli abbinamenti
           const vecchia = trova(moduloFattura.id), rifatta = F.nuovaFattura({ ...dati, origine: vecchia.origine, importazione: vecchia.importazione });
           Object.assign(vecchia, { ...rifatta, id: vecchia.id, movimenti: vecchia.movimenti, voceId: vecchia.voceId });
-          F.cambiaVoce(stato, vecchia, voceId);
+          if (voceId !== vecchia.voceId) F.cambiaVoce(stato, vecchia, voceId);
+          pagaCon(vecchia);
         } else {
           const nuova = F.nuovaFattura({ ...dati, voceId });
           if (stato.fatture.some((x) => F.chiaveFattura(x) === F.chiaveFattura(nuova)) && !confirm('Esiste già una fattura con lo stesso numero, data e controparte. La aggiungo lo stesso?')) return;
-          stato.fatture.push(nuova); fatturaAperta = nuova.id;
+          stato.fatture.push(nuova); fatturaAperta = nuova.id; pagaCon(nuova);
         }
         moduloFattura = null; prossimaAI(); salva(); disegna();
       };

@@ -191,55 +191,106 @@
   const PAROLE_VUOTE = new Set(['srl', 's.r.l.', 'spa', 's.p.a.', 'snc', 'sas', 'ltd', 'inc', 'gmbh', 'società', 'societa', 'studio', 'della', 'delle', 'degli', 'italia', 'italy']);
   const paroleNome = (nome) => norm(nome).replace(/[^a-z0-9à-ù ]/g, ' ').split(' ').filter((w) => w.length >= 4 && !PAROLE_VUOTE.has(w));
   const nomeNelMovimento = (f, m) => { const d = norm(m.descrizione); return paroleNome(f.controparte).some((w) => d.includes(w)); };
-  /* Movimenti che possono pagare la fattura: segno giusto, importo uguale al residuo, data plausibile, non già usati. */
+  const ANTICIPO = 15; // al ristorante o con la carta si paga subito, e la fattura arriva qualche giorno dopo
+  // l'addebito della carta e i passaggi tra conti non pagano una fattura: la pagano le singole spese
+  const interno = (stato, m) => { const v = stato.voci.find((x) => x.id === m.voceId); return !!v && v.tipo === 'giroconto'; };
+  /* Movimenti che possono pagare la fattura: segno giusto, importo uguale al residuo, data plausibile, non già usati.
+     Prima della data della fattura valgono solo se c'è il nome della controparte. dist conta dalla data contabile,
+     vicino dalla più vicina tra quella e la data della spesa (con la carta l'addebito arriva settimane dopo). */
   function candidati(stato, f, tutti = false) {
     const { residuo } = statoPagamento(stato, f);
-    const usati = occupati(stato, f), segno = segnoAtteso(f), da = f.data || '0000';
+    const usati = occupati(stato, f), segno = segnoAtteso(f);
     return stato.movimenti
-      .filter((m) => !usati.has(m.id) && !f.movimenti.includes(m.id) && Math.sign(m.importo) === segno)
+      .filter((m) => !usati.has(m.id) && !f.movimenti.includes(m.id) && Math.sign(m.importo) === segno && (tutti || !interno(stato, m)))
       .map((m) => {
-        const dc = C.dataContabile(m), dist = f.data ? giorni(f.data, dc) : 0;
-        return { m, importoUguale: Math.abs(Math.abs(m.importo) - residuo) < 0.005, nome: nomeNelMovimento(f, m), dist };
+        const dist = f.data ? giorni(f.data, C.dataContabile(m)) : 0, spesa = f.data ? giorni(f.data, m.data) : 0;
+        return { m, importoUguale: Math.abs(Math.abs(m.importo) - residuo) < 0.005, nome: nomeNelMovimento(f, m), dist, vicino: Math.min(Math.abs(dist), Math.abs(spesa)) };
       })
-      .filter((c) => tutti ? c.dist >= -60 && c.dist <= 365 : c.importoUguale && C.dataContabile(c.m) >= da.slice(0, 10) && c.dist >= -15 && c.dist <= 240)
-      .sort((a, b) => (b.importoUguale - a.importoUguale) || (b.nome - a.nome) || (Math.abs(a.dist) - Math.abs(b.dist)));
+      .filter((c) => tutti ? c.dist >= -60 && c.dist <= 365 : c.importoUguale && c.dist >= (c.nome ? -ANTICIPO : 0) && c.dist <= 240)
+      .sort((a, b) => (b.importoUguale - a.importoUguale) || (b.nome - a.nome) || (a.vicino - b.vicino));
   }
   function abbina(stato, f, movId) {
     if (f.movimenti.includes(movId)) return;
     f.movimenti.push(movId);
+    if (f.separati) f.separati = f.separati.filter((id) => id !== movId);
     const m = stato.movimenti.find((x) => x.id === movId);
-    // la voce della fattura passa al movimento, salvo scelte fatte a mano
-    if (m && f.voceId && m.origine !== 'manuale') { m.voceId = f.voceId; m.origine = 'fattura'; }
+    // la voce della fattura passa al movimento, salvo scelte fatte a mano; se la fattura non ce l'ha, la prende dal movimento
+    if (m && f.voceId && m.origine !== 'manuale' && !interno(stato, m)) { m.voceId = f.voceId; m.origine = 'fattura'; }
+    else if (m && !f.voceId) ereditaVoce(stato, f, m);
+  }
+  /* La voce già data al movimento vale anche per la fattura, se è una voce sola e del tipo giusto.
+     voceDa ricorda il movimento: finché nessuno sceglie la voce della fattura, segue la sua. */
+  function ereditaVoce(stato, f, m) {
+    const v = stato.voci.find((x) => x.id === m.voceId), nota = NOTE_CREDITO.includes(f.tipoDoc);
+    const adatta = v && (nota ? v.tipo !== 'giroconto' : v.tipo === (f.direzione === 'emessa' ? 'entrata' : 'uscita'));
+    if (adatta) { f.voceId = v.id; f.voceDa = m.id; }
+    return !!adatta;
+  }
+  /* Dopo ogni modifica: riallinea le fatture senza una voce propria al movimento che le paga. */
+  function aggiornaVoci(stato) {
+    const movimenti = new Map(stato.movimenti.map((m) => [m.id, m]));
+    (stato.fatture || []).filter((f) => f.voceDa || (!f.voceId && f.movimenti.length)).forEach((f) => {
+      if (f.voceDa) { f.voceId = null; delete f.voceDa; }
+      f.movimenti.some((id) => movimenti.has(id) && ereditaVoce(stato, f, movimenti.get(id)));
+    });
   }
   function separa(stato, f, movId) {
     f.movimenti = f.movimenti.filter((id) => id !== movId);
+    if (f.voceDa === movId) { f.voceId = null; delete f.voceDa; }
+    f.separati = [...(f.separati || []).filter((id) => id !== movId), movId]; // l'abbinamento automatico non lo ripropone
     const m = stato.movimenti.find((x) => x.id === movId);
     if (m && m.origine === 'fattura') { m.voceId = null; m.origine = null; C.applicaRegole(stato); }
   }
   function cambiaVoce(stato, f, voceId) {
-    f.voceId = voceId || null;
+    f.voceId = voceId || null; delete f.voceDa;
     f.movimenti.forEach((id) => {
       const m = stato.movimenti.find((x) => x.id === id);
-      if (m && m.origine !== 'manuale') { m.voceId = f.voceId; m.origine = f.voceId ? 'fattura' : null; }
+      if (m && m.origine !== 'manuale' && !interno(stato, m)) { m.voceId = f.voceId; m.origine = f.voceId ? 'fattura' : null; }
     });
     if (!f.voceId) C.applicaRegole(stato);
   }
-  /* Abbina da solo solo i casi sicuri: un unico movimento con l'importo giusto e il nome della controparte,
-     oppure un unico movimento con l'importo giusto che non va bene per nessun'altra fattura. */
-  function abbinaAutomatico(stato) {
+  /* Abbina da solo solo i casi sicuri: un unico movimento con l'importo giusto e il nome della controparte;
+     tra più movimenti con il nome, quello a ridosso della fattura se gli altri sono lontani;
+     oppure un unico movimento con l'importo giusto che non va bene per nessun'altra fattura.
+     Con soloNome l'ultimo caso non vale: serve quando l'abbinamento parte da solo, senza che nessuno l'abbia chiesto. */
+  const RIDOSSO = 5, STACCO = 7; // giorni
+  function abbinaAutomatico(stato, { soloNome = false } = {}) {
     const aperte = (stato.fatture || []).filter((f) => statoPagamento(stato, f).stato === 'aperta');
-    const scelte = new Map();
+    const scelte = new Map(), possibili = new Map();
     aperte.forEach((f) => {
-      const c = candidati(stato, f);
+      const c = candidati(stato, f).filter((x) => !(f.separati || []).includes(x.m.id));
       const conNome = c.filter((x) => x.nome);
-      const scelto = conNome.length === 1 ? conNome[0] : (c.length === 1 && !conNome.length ? c[0] : null);
-      if (scelto) scelte.set(f.id, scelto.m.id);
+      possibili.set(f.id, conNome.map((x) => x.m.id));
+      if (conNome.length === 1) scelte.set(f.id, conNome[0]);
+      else if (conNome.length > 1) { if (conNome[0].vicino <= RIDOSSO && conNome[1].vicino - conNome[0].vicino >= STACCO) scelte.set(f.id, { ...conNome[0], traVari: true }); }
+      else if (c.length === 1 && !soloNome) scelte.set(f.id, c[0]);
     });
-    // un movimento proposto per due fatture non si assegna a nessuna delle due
-    const conta = new Map(); scelte.forEach((m) => conta.set(m, (conta.get(m) || 0) + 1));
+    // stesso movimento per due fatture: vince quella emessa prima del pagamento, se è una sola; altrimenti nessuna
+    const perMov = new Map(); scelte.forEach((c, id) => perMov.set(c.m.id, (perMov.get(c.m.id) || []).concat({ id, c })));
     let n = 0;
-    aperte.forEach((f) => { const m = scelte.get(f.id); if (m && conta.get(m) === 1) { abbina(stato, f, m); n++; } });
+    aperte.forEach((f) => {
+      const c = scelte.get(f.id); if (!c) return;
+      const rivali = perMov.get(c.m.id), prima = rivali.filter((x) => x.c.dist >= 0);
+      if (rivali.length > 1 && !(prima.length === 1 && prima[0].id === f.id)) return;
+      // scelto solo per vicinanza, o pagato prima della fattura: non deve servire a un'altra fattura rimasta incerta
+      if ((c.traVari || c.dist < 0) && aperte.some((x) => x !== f && !scelte.has(x.id) && possibili.get(x.id).includes(c.m.id))) return;
+      abbina(stato, f, c.m.id); n++;
+    });
     return n;
+  }
+
+  // ---------- fatture in valuta ----------
+  /* Quanto è costata in euro una fattura in valuta lo dice la banca: si cercano i movimenti con il nome della
+     controparte vicini alla data. Senza cambio del giorno, per le valute più usate si scartano gli importi impossibili. */
+  const VALUTE_VICINE = ['USD', 'GBP', 'CHF', 'CAD', 'AUD'];
+  function proposteInEuro(stato, dati) {
+    if (!dati.controparte || !dati.data) return [];
+    const finta = { ...nuovaFattura({ ...dati, totale: 0 }), id: null };
+    const tot = Number(dati.totaleValuta) || 0, limiti = tot > 0 && VALUTE_VICINE.includes(dati.valuta);
+    return candidati(stato, finta, true)
+      .filter((c) => c.nome && !interno(stato, c.m) && c.dist >= -ANTICIPO && (c.dist <= 60 || c.vicino <= 60))
+      .filter((c) => { const r = Math.abs(c.m.importo) / tot; return !limiti || (r >= 0.4 && r <= 1.6); })
+      .sort((a, b) => a.vicino - b.vicino).slice(0, 5);
   }
   function riepilogo(stato, oggi) {
     const r = { ricevuta: { aperte: 0, residuo: 0, scadute: 0, residuoScaduto: 0 }, emessa: { aperte: 0, residuo: 0, scadute: 0, residuoScaduto: 0 } };
@@ -256,7 +307,7 @@
 
   const Fatture = {
     leggiXML, estraiDaP7M, testiDaFile, direzione, nuovaFattura, importaFatture, annullaImportazione, togliFattura,
-    statoPagamento, candidati, abbina, separa, cambiaVoce, abbinaAutomatico, riepilogo, fatturaDelMovimento, segnoAtteso, chiaveFattura, NOTE_CREDITO,
+    statoPagamento, candidati, abbina, separa, cambiaVoce, aggiornaVoci, abbinaAutomatico, proposteInEuro, riepilogo, fatturaDelMovimento, segnoAtteso, chiaveFattura, NOTE_CREDITO,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Fatture;
   else root.Fatture = Fatture;
