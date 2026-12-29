@@ -78,6 +78,14 @@ window.AIUTO = [
     <p><b>Costo del personale.</b> Comprende le competenze, senza i rimborsi spese, e il TFR maturato. I contributi dell'azienda di solito non sono in busta: chiedi al consulente il riepilogo mensile dei costi e scrivili con "Modifica". Finché mancano, l'app segnala che il costo è parziale.</p>
     <p><b>Fondo TFR.</b> È la somma dei fondi scritti nell'ultima busta di ogni persona. Quando qualcuno lascia l'azienda e il TFR è stato pagato, apri "Dettagli" della sua ultima busta e metti la spunta su "Rapporto finito, TFR pagato". Se una persona non ha buste da almeno due mesi e altre sì, l'app te lo segnala.</p>
     <p class="aiuto"><b>Riservatezza.</b> Il file dei dati contiene nomi, codici fiscali e stipendi. L'app non conserva il PDF né le singole righe della busta. Condividi la cartella solo con chi può vedere questi dati.</p>`],
+  ['progetti', 'Progetti', `
+    <p>Se lavori per progetti, o ricevi contributi per realizzarli, attiva la scheda da Impostazioni, Voci e regole, "Attiva i progetti".</p>
+    <p><b>Aggiungere un progetto.</b> Scrivi il nome. Cliente, date e budget sono facoltativi. Se c'è un contributo, metti la spunta e scrivi l'importo previsto: con il budget, l'app calcola la quota scoperta, cioè la parte del costo che paghi tu.</p>
+    <p><b>Attribuire spese ed entrate.</b> In Movimenti e in Fatture scegli il progetto sotto la voce. Per attribuirne più d'uno, metti la spunta sui movimenti e scegli il progetto in alto. Se una spesa riguarda due progetti, premi "Dividi". Il pagamento di una fattura segue il progetto della fattura.</p>
+    <p><b>Personale.</b> Nella scheda Progetti scrivi la percentuale di lavoro di ogni persona, mese per mese. "Copia dal mese prima" riprende le percentuali precedenti. L'app calcola il costo dalla busta paga: se attribuisci al progetto anche l'F24, lo conti due volte. Mancano i contributi dell'azienda? Scrivili nella busta, altrimenti il costo è parziale.</p>
+    <p><b>IVA.</b> Se recuperi l'IVA, lascia la spunta "Conta gli importi senza IVA". L'app la toglie solo quando il movimento ha la fattura abbinata. Se non la recuperi, togli la spunta.</p>
+    <p><b>Chiudere un progetto.</b> In "Dettagli" premi "Chiudi il progetto". Sparisce dai menu, ma i conti restano e puoi riaprirlo.</p>
+    <p class="aiuto">Le spese generali, come affitto e utenze, non si ripartiscono da sole. L'Excel non sostituisce la rendicontazione: ogni bando ha le sue regole sulle spese ammesse. Contiene anche i nomi delle persone e il loro costo.</p>`],
   ['giroconti', 'Giroconti e carte di credito', `
     <p>Se sposti soldi da un tuo conto a un altro, usa la voce "Giroconto tra conti propri" per entrambi i movimenti. L'app li esclude da entrate e uscite.</p>
     <p>Quando aggiungi una carta di credito, l'app crea la voce "Addebito in banca della carta". Assegnala all'addebito mensile sul conto, così non conti due volte le spese della carta.</p>

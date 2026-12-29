@@ -367,7 +367,7 @@
     if (vuote.length > 1) return { resto, errore: 'Puoi lasciare vuoto un solo importo: l\'app ci mette il resto.' };
     if (righe.some((r) => !r.voceId)) return { resto, errore: 'Scegli una voce per ogni riga.' };
     if (!vuote.length && resto !== 0) return { resto, errore: 'La somma delle righe non è uguale al movimento.' };
-    const parti = righe.map((r) => ({ voceId: r.voceId, importo: round2((r.importo == null ? resto : r.importo) * segno), nota: r.nota || '' }));
+    const parti = righe.map((r) => ({ voceId: r.voceId, importo: round2((r.importo == null ? resto : r.importo) * segno), nota: r.nota || '', ...(r.progettoId === undefined ? {} : { progettoId: r.progettoId }) }));
     if (parti.some((p) => !p.importo)) return { resto, errore: 'C\'è una riga a zero: scrivi l\'importo o toglila.' };
     return { resto, parti };
   }

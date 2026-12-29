@@ -4,6 +4,11 @@
 (function (root) {
   'use strict';
   const VERSIONI = [
+    { numero: '0.15.0', data: '2026-12-29', novita: [
+      'Progetti: per ognuno vedi entrate, spese, personale, risultato e budget usato. Se il progetto riceve un contributo, vedi anche la quota che resta scoperta. Li attivi da Impostazioni, in Voci e regole.',
+      'Attribuisci a un progetto i movimenti, uno alla volta o più insieme, e le fatture. Se una spesa riguarda più progetti, la dividi.',
+      'Ripartisci il lavoro delle persone in percentuale, mese per mese. Il costo viene dalla busta paga.',
+      'Quando un progetto finisce lo chiudi: sparisce dai menu e conserva i suoi conti. Puoi esportare i progetti in Excel.'] },
     { numero: '0.14.0', data: '2026-12-29', novita: [
       'L\'app abbina anche le fatture emesse fino a 15 giorni dopo il pagamento, come al ristorante, se trova lo stesso importo e il nome del fornitore. Cerca gli abbinamenti anche dopo l\'importazione della banca e quando aggiungi una fattura a mano.',
       'Una fattura senza voce prende quella del movimento che la paga: non devi più sceglierla due volte.',

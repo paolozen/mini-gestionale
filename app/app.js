@@ -13,7 +13,7 @@
   let stato = null;
   let scheda = 'cruscotto';
   let anno = String(new Date().getFullYear());
-  const filtri = { conto: '', mese: '', voce: '', testo: '' };
+  const filtri = { conto: '', mese: '', voce: '', testo: '', progetto: '' };
   let proposta = null; // proposta di regola dopo una classificazione manuale
   let annullabile = null; // ultimo gruppo classificato, per poter tornare indietro
   const aperti = new Set(); // gruppi con l'elenco dei movimenti aperto
@@ -524,7 +524,7 @@
   // ---------- struttura ----------
   const SCHEDE = [
     ['cruscotto', 'Cruscotto'], ['importa', 'Importa'], ['classifica', 'Classifica'], ['movimenti', 'Movimenti'], ['cassa', 'Cassa'],
-    ['fatture', 'Fatture'], ['personale', 'Personale'], ['conti', 'Conti'], ['voci', 'Voci e regole'], ['dati', 'Esporta e backup'], ['aiuto', 'Aiuto'],
+    ['fatture', 'Fatture'], ['personale', 'Personale'], ['progetti', 'Progetti'], ['conti', 'Conti'], ['voci', 'Voci e regole'], ['dati', 'Esporta e backup'], ['aiuto', 'Aiuto'],
   ];
   const IMPOSTAZIONI = ['conti', 'voci', 'dati']; // si usano di rado: stanno in un menu a parte
   const haCassa = () => stato.conti.some((c) => c.tipo === 'cassa');
@@ -548,15 +548,16 @@
     $('#anno').innerHTML = [...anni].sort().reverse().map((a) => `<option ${a === anno ? 'selected' : ''}>${a}</option>`).join('');
     const daFare = stato.movimenti.filter((m) => !m.voceId).length;
     if (scheda === 'cassa' && !haCassa()) scheda = 'conti';
+    if (scheda === 'progetti' && !stato.usaProgetti) scheda = 'cruscotto';
     const pulsante = ([id, nome]) =>
       `<button data-scheda="${id}" ${id === scheda ? 'class="attiva" aria-current="page"' : ''}>${nome}${id === 'classifica' && daFare ? `<span class="conta">${daFare}<span class="solo-lettore"> da classificare</span></span>` : ''}</button>`;
     const inImpostazioni = IMPOSTAZIONI.includes(scheda);
-    $('#schede').innerHTML = SCHEDE.filter(([id]) => (id !== 'cassa' || haCassa()) && !IMPOSTAZIONI.includes(id) && id !== 'aiuto').map(pulsante).join('')
+    $('#schede').innerHTML = SCHEDE.filter(([id]) => (id !== 'cassa' || haCassa()) && (id !== 'progetti' || stato.usaProgetti) && !IMPOSTAZIONI.includes(id) && id !== 'aiuto').map(pulsante).join('')
       + `<div class="impostazioni"><button id="apriImpostazioni" aria-expanded="false" aria-controls="menuImpostazioni"${inImpostazioni ? ' class="attiva"' : ''}>Impostazioni <span aria-hidden="true">▾</span></button>
         <div id="menuImpostazioni" hidden>${SCHEDE.filter(([id]) => IMPOSTAZIONI.includes(id)).map(pulsante).join('')}</div></div>`
       + pulsante(SCHEDE.find(([id]) => id === 'aiuto'));
     $('#apriImpostazioni').onclick = () => menuImpostazioni($('#menuImpostazioni').hidden);
-    ({ cruscotto: disegnaCruscotto, movimenti: disegnaMovimenti, cassa: disegnaCassa, fatture: disegnaFatture, personale: disegnaPersonale, importa: disegnaImporta, classifica: disegnaClassifica, conti: disegnaConti, voci: disegnaVoci, dati: disegnaDati, aiuto: disegnaAiuto })[scheda]();
+    ({ cruscotto: disegnaCruscotto, movimenti: disegnaMovimenti, cassa: disegnaCassa, fatture: disegnaFatture, personale: disegnaPersonale, progetti: disegnaProgetti, importa: disegnaImporta, classifica: disegnaClassifica, conti: disegnaConti, voci: disegnaVoci, dati: disegnaDati, aiuto: disegnaAiuto })[scheda]();
     if (scheda === 'aiuto') return;
     // nel cruscotto, dopo la prima importazione, guida e backup sono già tra i prossimi adempimenti
     const giaDetto = scheda === 'cruscotto' && stato.movimenti.length > 0;
@@ -992,13 +993,14 @@
   // il filtro su una voce comprende le sue sottovoci; "=" davanti vuol dire solo la voce, senza sottovoci
   const nelFiltro = (q) => (filtri.voce[0] === '=' ? q.voceId === filtri.voce.slice(1) : q.voceId === filtri.voce || (!!q.voceId && C.madreDi(stato, q.voceId) === filtri.voce));
   function movimentiFiltrati() {
-    const t = C.norm(filtri.testo);
+    const t = C.norm(filtri.testo), docs = F.fatturaDelMovimento(stato);
     return stato.movimenti.filter((m) => {
       const d = C.dataContabile(m);
       if (!d.startsWith(anno)) return false;
       if (filtri.conto && m.contoId !== filtri.conto) return false;
       if (filtri.mese && d.slice(5, 7) !== filtri.mese) return false;
       if (filtri.voce === '__nessuna' && m.voceId) return false;
+      if (stato.usaProgetti && filtri.progetto && !nelProgetto(m, docs.get(m.id))) return false;
       if (filtri.voce && filtri.voce !== '__nessuna' && !C.quote(m).some(nelFiltro)) return false;
       if (t && !C.norm(m.descrizione + ' ' + m.nota + ' ' + m.importo).includes(t)) return false;
       return true;
@@ -1016,30 +1018,37 @@
     const blocco = C.gruppoDaElenco(elenco, filtri.testo, filtri.conto, sue.length ? madre : null);
     const nb = blocco.movimenti.length;
     const perMov = F.fatturaDelMovimento(stato);
+    // scelta di più movimenti da attribuire a un progetto: vale solo per quelli che si vedono
+    const mostrati = elenco.slice(0, MAX), sceglibili = stato.usaProgetti ? mostrati.filter((m) => P.attribuibile(stato, m, perMov.get(m.id))) : [];
+    movScelti = new Set(sceglibili.filter((m) => movScelti.has(m.id)).map((m) => m.id));
+    const puoScegliere = new Set(sceglibili.map((m) => m.id));
     $('#contenuto').innerHTML = `
       <div class="pannello">
         <div class="riga-filtri">
           <select id="fConto" aria-label="Filtra per conto"><option value="">Tutti i conti</option>${stato.conti.map((c) => `<option value="${c.id}" ${c.id === filtri.conto ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select>
           <select id="fMese" aria-label="Filtra per mese"><option value="">Tutti i mesi</option>${MESI.map((m, i) => { const v = String(i + 1).padStart(2, '0'); return `<option value="${v}" ${v === filtri.mese ? 'selected' : ''}>${m}</option>`; }).join('')}</select>
           <select id="fVoce" data-cerca aria-label="Filtra per voce"><option value="">Tutte le voci</option><option value="__nessuna" ${filtri.voce === '__nessuna' ? 'selected' : ''}>Solo da classificare</option>${stato.voci.map((v) => `<option value="${v.id}" ${v.id === filtri.voce ? 'selected' : ''}>${rientro(v)}${esc(v.codice)} ${esc(v.nome)}</option>${v.id === madre && sue.length ? `<option value="=${v.id}" ${filtri.voce[0] === '=' ? 'selected' : ''}>\u00a0\u00a0\u00a0\u00a0${esc(v.codice)} senza sottovoce</option>` : ''}`).join('')}</select>
+          ${stato.usaProgetti ? `<select id="fProgetto" aria-label="Filtra per progetto"><option value="">Tutti i progetti</option><option value="__nessuno" ${filtri.progetto === '__nessuno' ? 'selected' : ''}>Senza progetto</option>${opzioniProgetti(filtri.progetto, true)}</select>` : ''}
           <input type="search" id="fTesto" aria-label="Cerca nella descrizione" placeholder="Cerca nella descrizione" value="${esc(filtri.testo)}">
           <span class="tenue piccolo">${elenco.length} movimenti, ${suVoce ? 'totale della voce' : 'somma'} ${euro(somma)} €</span>
         </div>
         ${bannerAnnulla()}
+        ${sceglibili.length ? `<div class="modulo" id="sceltaProgetto" style="margin-bottom:12px"><label><input type="checkbox" id="mpTutti" ${movScelti.size === sceglibili.length ? 'checked' : ''}> ${movScelti.size ? `<b>${movScelti.size === 1 ? '1 movimento scelto' : movScelti.size + ' movimenti scelti'}</b>` : 'Scegli tutti, per attribuirli a un progetto'}</label>
+          ${movScelti.size ? `<select id="mpProgetto" aria-label="Progetto per i movimenti scelti"><option value="">— scegli il progetto —</option>${opzioniProgetti('')}<option value="__nessuno">Togli il progetto</option></select><button class="pulsante primario piccolo" id="mpOk">Attribuisci</button>` : ''}</div>` : ''}
         ${nb > 1 ? `<div class="modulo" id="blocco" style="margin-bottom:12px"><label for="bVoce">${sue.length ? `Metti i <b>${nb}</b> movimenti di questo elenco senza sottovoce in` : `Metti insieme i <b>${nb}</b> movimenti da classificare di questo elenco in`}</label><select id="bVoce" class="gVoce da-fare">${sue.length ? `<option value="">— scegli la sottovoce —</option>${sue.map((v) => `<option value="${v.id}">${esc(v.codice)} ${esc(v.nome)}</option>`).join('')}` : opzioniVoci('', null, blocco.segno)}</select>
           ${blocco.ricordabile ? `<label><input type="checkbox" id="bRicorda" ${C.testoGenerico(filtri.testo) ? '' : 'checked'}> Ricorda per le prossime importazioni</label>` : ''}
           <button class="pulsante primario piccolo" id="bOk">${sue.length ? 'Assegna a tutti' : 'Classifica tutti'}</button></div>` : ''}
         ${proposta ? `<table style="margin-bottom:12px"><tbody>${rigaProposta()}</tbody></table>` : ''}
         <div class="tabella-scorre"><table>
           <thead><tr><th>Data</th><th>Conto</th><th>Descrizione</th><th class="num">Importo €</th><th>Voce</th></tr></thead>
-          <tbody>${elenco.slice(0, MAX).map((m) => `
+          <tbody>${mostrati.map((m) => `
             <tr data-id="${m.id}">
-              <td>${dataIt(C.dataContabile(m))}${m.dataCassa ? `<div class="tenue piccolo" title="Data della spesa; conta alla data di addebito">spesa ${dataIt(m.data)}</div>` : ''}</td>
+              <td>${puoScegliere.has(m.id) ? `<input type="checkbox" class="mpScegli" aria-label="Scegli ${esc(m.descrizione)}, ${euro(m.importo)} €" ${movScelti.has(m.id) ? 'checked' : ''}> ` : ''}${dataIt(C.dataContabile(m))}${m.dataCassa ? `<div class="tenue piccolo" title="Data della spesa; conta alla data di addebito">spesa ${dataIt(m.data)}</div>` : ''}</td>
               <td class="piccolo">${esc((conti.get(m.contoId) || {}).nome)}</td>
               <td class="desc" title="${esc(m.descrizione)}">${esc(m.descrizione)}${perMov.has(m.id) ? `<div class="tenue piccolo">📄 ${perMov.get(m.id).mese ? '' : 'fattura '}${esc(perMov.get(m.id).numero)} di ${esc(perMov.get(m.id).controparte)}</div>` : ''}</td>
               <td class="num ${m.importo >= 0 ? 'pos' : 'neg'}">${euro(m.importo)}</td>
               <td>${m.parti ? voceDivisa(m) : `<select class="sVoce ${m.voceId ? '' : 'da-fare'}" aria-label="Voce per ${esc(m.descrizione)}, ${euro(m.importo)} €">${opzioniVoci(m.voceId, null, segnoDi(m.importo))}</select>
-                <div class="origine">${m.origine ? `${{ regola: 'da regola', fattura: 'dal documento abbinato' }[m.origine] || 'scelta a mano'} · ` : ''}<button class="come-link" data-dividi="${m.id}" aria-label="Dividi ${esc(m.descrizione)}">Dividi</button></div>`}</td>
+                <div class="origine">${m.origine ? `${{ regola: 'da regola', fattura: 'dal documento abbinato' }[m.origine] || 'scelta a mano'} · ` : ''}<button class="come-link" data-dividi="${m.id}" aria-label="Dividi ${esc(m.descrizione)}">Dividi</button></div>${stato.usaProgetti ? menuProgetto(m, perMov.get(m.id)) : ''}`}</td>
             </tr>${rigaDivisione(m, 5)}`).join('')}
           </tbody></table></div>
         ${elenco.length > MAX ? `<p class="tenue">Mostro i primi ${MAX}: usa i filtri per restringere.</p>` : ''}
@@ -1049,7 +1058,7 @@
     $('#fMese').onchange = (e) => { filtri.mese = e.target.value; disegna(); };
     $('#fVoce').onchange = (e) => { filtri.voce = e.target.value; disegna(); };
     $('#fTesto').oninput = (e) => { filtri.testo = e.target.value; clearTimeout(disegnaMovimenti.t); disegnaMovimenti.t = setTimeout(() => { disegna(); const i = $('#fTesto'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 300); };
-    collegaAnnulla();
+    collegaAnnulla(); collegaSceltaProgetto(perMov);
     if ($('#bOk')) $('#bOk').onclick = () => {
       const voceId = $('#bVoce').value;
       if (!voceId) return errore(sue.length ? 'Scegli prima la sottovoce.' : 'Scegli prima la voce.', $('#bVoce'));
@@ -1108,29 +1117,32 @@
   let divisione = null; // { movId, righe: [{ voceId, testo, nota }], simile } mentre si divide
   function apriDivisione(id) {
     const m = stato.movimenti.find((x) => x.id === id), segno = m.importo < 0 ? -1 : 1;
-    const simile = m.parti ? null : C.divisioneSimile(stato, m);
-    const righe = m.parti ? m.parti.map((p) => ({ voceId: p.voceId, testo: String(C.round2(p.importo * segno)).replace('.', ','), nota: p.nota }))
-      : simile ? simile.parti.map((p) => ({ voceId: p.voceId, testo: '', nota: p.nota }))
-        : [{ voceId: m.voceId || '', testo: '', nota: '' }, { voceId: '', testo: '', nota: '' }];
-    divisione = { movId: id, righe, simile: simile ? C.dataContabile(simile) : null };
+    const simile = m.parti ? null : C.divisioneSimile(stato, m), doc = F.fatturaDelMovimento(stato).get(id);
+    const proprio = stato.usaProgetti && !P.eBusta(doc) ? (doc ? doc.progettoId : m.progettoId) || '' : undefined;
+    const righe = m.parti ? m.parti.map((p) => ({ voceId: p.voceId, progettoId: p.progettoId === undefined ? proprio : p.progettoId, testo: String(C.round2(p.importo * segno)).replace('.', ','), nota: p.nota }))
+      : simile ? simile.parti.map((p) => ({ voceId: p.voceId, progettoId: proprio, testo: '', nota: p.nota }))
+        : [{ voceId: m.voceId || '', progettoId: proprio, testo: '', nota: '' }, { voceId: '', progettoId: proprio, testo: '', nota: '' }];
+    divisione = { movId: id, conProgetti: proprio !== undefined, righe, simile: simile ? C.dataContabile(simile) : null };
     proposta = null; disegna();
     const i = $('#divisione .dvImporto'); if (i) { i.focus(); i.closest('tr').scrollIntoView({ block: 'nearest' }); }
   }
   // importi scritti: null se vuoto, NaN se non è un numero
-  const righeDivisione = () => divisione.righe.map((r) => { const v = r.testo.trim() ? C.parseAmount(r.testo) : null; return { voceId: r.voceId, nota: r.nota.trim(), importo: r.testo.trim() && v == null ? NaN : v }; });
+  const righeDivisione = () => divisione.righe.map((r) => { const v = r.testo.trim() ? C.parseAmount(r.testo) : null; return { voceId: r.voceId, progettoId: r.progettoId, nota: r.nota.trim(), importo: r.testo.trim() && v == null ? NaN : v }; });
   function rigaDivisione(m, colonne) {
     if (!divisione || divisione.movId !== m.id) return '';
     return `<tr class="dettaglio-fattura" id="divisione"><td colspan="${colonne}"><h3>Dividi ${euro(Math.abs(m.importo))} € su più voci</h3>
       <p class="tenue piccolo">Lascia vuoto un importo e l'app ci mette il resto. Un credito compensato in un F24 si scrive con il meno, per esempio -200.${divisione.simile ? ` <b>Ho ripreso le voci del ${dataIt(divisione.simile)}</b>: scrivi gli importi e togli le righe che non servono.` : ''}</p>
       ${divisione.righe.map((r, i) => `<div class="modulo riga-divisione" data-riga="${i}"><select class="dvVoce ${r.voceId ? '' : 'da-fare'}" aria-label="Voce della riga ${i + 1}">${opzioniVoci(r.voceId, null, segnoDi(m.importo)).replace('— da classificare —', '— scegli la voce —')}</select>
         <input type="text" class="dvImporto" inputmode="decimal" size="10" value="${esc(r.testo)}" aria-label="Importo della riga ${i + 1}"><input type="text" class="dvNota" size="26" value="${esc(r.nota)}" placeholder="nota, es. 1001 ritenute" aria-label="Nota della riga ${i + 1}">
+        ${divisione.conProgetti ? `<select class="dvProgetto" aria-label="Progetto della riga ${i + 1}"><option value="">— nessun progetto —</option>${opzioniProgetti(r.progettoId)}</select>` : ''}
         ${divisione.righe.length > 2 ? '<button class="pulsante piccolo dvTogli">Togli</button>' : ''}</div>`).join('')}
       <div class="modulo" style="margin-top:10px"><button class="pulsante piccolo" id="dvAggiungi">Aggiungi una riga</button><span class="piccolo" id="dvResto" role="status"></span></div>
       <div class="modulo" style="margin-top:10px"><button class="pulsante primario" id="dvSalva">Salva la divisione</button><button class="pulsante" id="dvChiudi">Chiudi</button></div></td></tr>`;
   }
   function voceDivisa(m) {
+    const progetti = stato.usaProgetti ? P.quote(m, F.fatturaDelMovimento(stato).get(m.id)) : [];
     const voci = new Map(stato.voci.map((v) => [v.id, v])), segno = m.importo < 0 ? -1 : 1;
-    return `<ul class="parti">${m.parti.map((p) => { const v = voci.get(p.voceId) || { codice: '', nome: '?' }; return `<li><span title="${esc(p.nota)}">${esc(C.nomeVoce(stato, v))}${p.nota ? ` <span class="tenue">(${esc(p.nota)})</span>` : ''}</span><span class="num">${euro(p.importo * segno)}</span></li>`; }).join('')}</ul>
+    return `<ul class="parti">${m.parti.map((p, i) => { const v = voci.get(p.voceId) || { codice: '', nome: '?' }, pr = progetti[i] && P.trova(stato, progetti[i].progettoId); return `<li><span title="${esc(p.nota)}">${esc(C.nomeVoce(stato, v))}${p.nota ? ` <span class="tenue">(${esc(p.nota)})</span>` : ''}${pr ? ` <span class="etichetta-tipo">${esc(pr.nome)}</span>` : ''}</span><span class="num">${euro(p.importo * segno)}</span></li>`; }).join('')}</ul>
       <div class="origine"><button class="come-link" data-dividi="${m.id}">Modifica la divisione</button> · <button class="come-link" data-unisci="${m.id}">Rimetti su una voce sola</button></div>`;
   }
   function collegaDivisione() {
@@ -1153,9 +1165,10 @@
       $('.dvVoce', d).onchange = (e) => { r.voceId = e.target.value; e.target.classList.toggle('da-fare', !r.voceId); };
       $('.dvImporto', d).oninput = (e) => { r.testo = e.target.value; aggiorna(); };
       $('.dvNota', d).oninput = (e) => { r.nota = e.target.value; };
+      if ($('.dvProgetto', d)) $('.dvProgetto', d).onchange = (e) => { r.progettoId = e.target.value; };
       if ($('.dvTogli', d)) $('.dvTogli', d).onclick = () => { divisione.righe.splice(Number(d.dataset.riga), 1); disegna(); };
     });
-    $('#dvAggiungi').onclick = () => { divisione.righe.push({ voceId: '', testo: '', nota: '' }); disegna(); $$('.dvVoce').pop().focus(); };
+    $('#dvAggiungi').onclick = () => { divisione.righe.push({ voceId: '', progettoId: divisione.conProgetti ? '' : undefined, testo: '', nota: '' }); disegna(); $$('.dvVoce').pop().focus(); };
     $('#dvChiudi').onclick = () => { divisione = null; disegna(); };
     $('#dvSalva').onclick = () => {
       const righe = righeDivisione();
@@ -1462,7 +1475,11 @@
             <td><select id="nvTipo" aria-label="Tipo della nuova voce"><option value="uscita">uscita</option><option value="entrata">entrata</option><option value="giroconto">giroconto</option></select></td>
             <td><input type="text" id="nvGruppo" aria-label="Gruppo della nuova voce" placeholder="gruppo" size="18"></td>${conBilancio ? '<td></td>' : ''}<td></td><td><button class="pulsante primario piccolo" id="nvAggiungi">Aggiungi</button></td></tr>
         </tbody></table>
-      </div>`;
+      </div>
+      <div class="pannello"><h2>Progetti</h2>
+        <p class="tenue">Se lavori per progetti, o ricevi contributi per realizzarli, l'app può dirti quanto costa e quanto rende ciascuno.</p>
+        <button class="pulsante" id="prAttiva">${stato.usaProgetti ? 'Nascondi i progetti' : 'Attiva i progetti'}</button>${stato.usaProgetti ? ' <span class="tenue piccolo">Progetti e attribuzioni restano salvati.</span>' : ''}</div>`;
+    $('#prAttiva').onclick = () => { stato.usaProgetti = !stato.usaProgetti; filtri.progetto = ''; if (stato.usaProgetti) scheda = 'progetti'; salva(); disegna(); if (stato.usaProgetti) window.scrollTo(0, 0); };
     $('#rAggiungi').onclick = () => {
       const testo = $('#rTesto').value.trim(), voceId = $('#rVoce').value;
       if (!testo || !voceId) return errore('Scrivi il testo e scegli la voce.', !testo && $('#rTesto'), !voceId && $('#rVoce'));
@@ -1591,7 +1608,7 @@
       <td class="num">${p.stato === 'saldata' ? '' : euro(p.residuo)}</td>
       <td>${dataIt(f.scadenza)}</td>
       <td><span class="scadenza ${p.scaduta ? 'scaduto' : classe}">${p.scaduta ? 'scaduta' : nomeStato}</span>${p.stato === 'saldata' && p.data ? `<div class="tenue piccolo">il ${dataIt(p.data)}</div>` : ''}</td>
-      <td><select class="fVoce ${f.voceId ? '' : 'da-fare'}" aria-label="Voce della fattura ${esc(f.numero)}">${opzioniVoci(f.voceId, tipoVoce(f))}</select></td>
+      <td><select class="fVoce ${f.voceId ? '' : 'da-fare'}" aria-label="Voce della fattura ${esc(f.numero)}">${opzioniVoci(f.voceId, tipoVoce(f))}</select>${stato.usaProgetti ? `<select class="fProgettoRiga sProgetto" aria-label="Progetto della fattura ${esc(f.numero)}"><option value="">— nessun progetto —</option>${opzioniProgetti(f.progettoId)}</select>` : ''}</td>
       <td><button class="pulsante piccolo" data-apri-fattura="${f.id}" aria-expanded="${aperta}">${aperta ? 'Chiudi' : p.stato === 'saldata' ? 'Dettagli' : 'Abbina'}</button></td></tr>
       ${aperta ? `<tr class="dettaglio-fattura"><td colspan="10">${dettaglioFattura(f, p, conti)}</td></tr>` : ''}`;
   }
@@ -1691,6 +1708,7 @@
     $('#ffAnno').onchange = (e) => { filtriF.anno = e.target.value; disegna(); };
     $('#ffTesto').oninput = (e) => { filtriF.testo = e.target.value; clearTimeout(disegnaFatture.t); disegnaFatture.t = setTimeout(() => { disegna(); const i = $('#ffTesto'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 300); };
     $$('.fVoce').forEach((s) => (s.onchange = (e) => { F.cambiaVoce(stato, trova(e.target.closest('tr').dataset.fattura), e.target.value); salva(); disegna(); }));
+    $$('.fProgettoRiga').forEach((x) => (x.onchange = (e) => { P.assegnaFattura(stato, trova(e.target.closest('tr').dataset.fattura), e.target.value); salva(); disegna(); }));
     $$('[data-apri-fattura]').forEach((b) => (b.onclick = () => { fatturaAperta = fatturaAperta === b.dataset.apriFattura ? null : b.dataset.apriFattura; altriMovimenti = ''; disegna(); }));
     const f = fatturaAperta && trova(fatturaAperta);
     if (f) {
@@ -1966,6 +1984,194 @@
     }
   }
 
+  // ---------- progetti ----------
+  const P = window.Progetti;
+  let movScelti = new Set(); // movimenti con la spunta, da attribuire insieme
+  let progettoAperto = null; // id del progetto con i dettagli aperti
+  let moduloProgetto = null; // null chiuso, {} nuovo, oppure il progetto da modificare
+  let mostraChiusi = false, mesePersonale = '';
+  const perc = (x) => String(C.round2(x)).replace('.', ',') + '%';
+  const opzioniProgetti = (scelto, anchechiusi = false) => (stato.progetti || []).filter((p) => !p.chiuso || p.id === scelto || anchechiusi).sort((a, b) => a.nome.localeCompare(b.nome, 'it'))
+    .map((p) => `<option value="${p.id}" ${p.id === scelto ? 'selected' : ''}>${esc(p.nome)}${p.chiuso ? ' (chiuso)' : ''}</option>`).join('');
+  const nelProgetto = (m, doc) => (filtri.progetto === '__nessuno' ? P.attribuibile(stato, m, doc) && P.quote(m, doc).some((q) => !q.progettoId) : P.quote(m, doc).some((q) => q.progettoId === filtri.progetto));
+  function menuProgetto(m, doc) {
+    if (P.eBusta(doc)) return '<div class="origine">Progetto: dalle percentuali del personale</div>';
+    if (!P.attribuibile(stato, m, doc)) return '';
+    const id = P.progettoDi(m, doc);
+    return `<select class="sProgetto" data-progetto-mov="${m.id}" aria-label="Progetto per ${esc(m.descrizione)}, ${euro(m.importo)} €"><option value="">— nessun progetto —</option>${opzioniProgetti(id)}</select>`;
+  }
+  /* Un F24 o uno stipendio attribuito a mano si somma al costo delle buste: meglio chiedere. */
+  function personaleConfermato(movs) {
+    const voci = new Map(stato.voci.map((v) => [v.id, v]));
+    const n = movs.filter((m) => m.importo < 0 && C.quote(m).some((q) => { const v = voci.get(q.voceId); return v && v.tipo === 'uscita' && /stipend|personale|contribut|ritenut|tfr/i.test(C.nomeVoce(stato, v)); })).length;
+    if (!n || !(stato.buste || []).some((b) => (b.progetti || []).length)) return true;
+    return confirm(`${n === 1 ? 'Un movimento sembra' : n + ' movimenti sembrano'} un costo del personale. Se quel costo è già nelle percentuali delle buste paga, il progetto lo conta due volte.\n\nLo attribuisco lo stesso?`);
+  }
+  function collegaSceltaProgetto(docs) {
+    if ($('#fProgetto')) $('#fProgetto').onchange = (e) => { filtri.progetto = e.target.value; disegna(); };
+    const mov = (id) => stato.movimenti.find((m) => m.id === id);
+    $$('[data-progetto-mov]').forEach((x) => (x.onchange = () => {
+      const m = mov(x.dataset.progettoMov);
+      if (!x.value || personaleConfermato([m])) { P.assegna(stato, m, x.value, docs.get(m.id)); salva(); }
+      const posto = $$('[data-progetto-mov]').indexOf(x);
+      disegna();
+      const el = $(`[data-progetto-mov="${m.id}"]`) || $$('[data-progetto-mov]')[posto]; if (el) el.focus({ preventScroll: true });
+    }));
+    $$('.mpScegli').forEach((x) => (x.onchange = () => {
+      const id = x.closest('tr').dataset.id; if (x.checked) movScelti.add(id); else movScelti.delete(id);
+      disegna(); const el = $(`tr[data-id="${id}"] .mpScegli`); if (el) el.focus({ preventScroll: true });
+    }));
+    if ($('#mpTutti')) $('#mpTutti').onchange = (e) => { movScelti = new Set(e.target.checked ? $$('.mpScegli').map((x) => x.closest('tr').dataset.id) : []); disegna(); $('#mpTutti').focus({ preventScroll: true }); };
+    if ($('#mpOk')) $('#mpOk').onclick = () => {
+      const v = $('#mpProgetto').value; if (!v) return errore('Scegli prima il progetto.', $('#mpProgetto'));
+      const id = v === '__nessuno' ? null : v, scelti = [...movScelti].map(mov);
+      if (id && !personaleConfermato(scelti)) return;
+      const n = scelti.filter((m) => P.assegna(stato, m, id, docs.get(m.id))).length;
+      movScelti = new Set(); salva(); disegna();
+      avviso(id ? `${n === 1 ? '1 movimento attribuito' : n + ' movimenti attribuiti'} a ${P.trova(stato, id).nome}.` : `Progetto tolto da ${n === 1 ? '1 movimento' : n + ' movimenti'}.`);
+    };
+  }
+  function disegnaProgetti() {
+    stato.progetti = stato.progetti || [];
+    $('#contenuto').innerHTML = `<div id="prElenco"></div>${stato.progetti.length ? pannelloPersonaleProgetti() : ''}`;
+    disegnaElencoProgetti(); collegaPersonaleProgetti();
+  }
+  // a parte: scrivendo le percentuali cambiano i conti qui sopra, senza toccare i campi in cui si scrive
+  function disegnaElencoProgetti() {
+    const conti = P.conti(stato), chiusi = conti.filter((r) => r.progetto.chiuso).length, elenco = conti.filter((r) => mostraChiusi || !r.progetto.chiuso);
+    $('#prElenco').innerHTML = `
+      <div class="pannello">
+        <div class="testa-adempimenti"><h2>Progetti</h2><div class="modulo"><button class="pulsante primario" id="prNuovo">Aggiungi un progetto</button>${elenco.length ? '<button class="pulsante" id="prExcel">Esporta in Excel</button>' : ''}</div></div>
+        <p class="tenue piccolo">I numeri partono dall'inizio di ogni progetto e non dipendono dall'anno scelto in alto. Per attribuire una spesa scegli il progetto accanto alla voce, in Movimenti o in Fatture.</p>
+        ${moduloProgetto ? moduloPerProgetto() : ''}
+        ${elenco.length ? `<div class="tabella-scorre"><table><thead><tr><th>Progetto</th><th class="num">Entrate €</th><th class="num">Spese €</th><th class="num">Personale €</th><th class="num">Risultato €</th><th>Budget usato</th><th></th></tr></thead><tbody>${elenco.map(rigaProgetto).join('')}</tbody></table></div>`
+          : moduloProgetto ? '' : `<p class="tenue">${chiusi ? 'Tutti i progetti sono chiusi.' : 'Ancora nessun progetto.'}</p>`}
+        <div class="modulo" style="margin-top:12px">${chiusi ? `<label><input type="checkbox" id="prChiusi" ${mostraChiusi ? 'checked' : ''}> Mostra anche i progetti chiusi (${chiusi})</label>` : ''}
+          <label><input type="checkbox" id="prIva" ${P.senzaIva(stato) ? 'checked' : ''}> Conta gli importi senza IVA, quando c'è la fattura</label></div>
+        <p class="tenue piccolo">Togli la spunta se non recuperi l'IVA: in quel caso è un costo del progetto.</p>
+      </div>`;
+    collegaProgetti(conti);
+  }
+  function rigaProgetto(r) {
+    const p = r.progetto, aperto = progettoAperto === p.id, u = r.usato;
+    return `<tr data-prog="${p.id}" class="${aperto ? 'aperta' : ''}"><td><b>${esc(p.nome)}</b>${p.chiuso ? ' <span class="etichetta-tipo">chiuso</span>' : ''}${p.cliente ? `<div class="tenue piccolo">${esc(p.cliente)}</div>` : ''}</td>
+      <td class="num">${euro(r.entrate)}</td><td class="num">${euro(r.spese)}</td><td class="num">${euro(r.personale)}</td><td class="num ${r.risultato < 0 ? 'neg' : 'pos'}">${euro(r.risultato)}</td>
+      <td>${u == null ? '<span class="tenue piccolo">senza budget</span>' : `<span class="scadenza ${u > 1 ? 'scaduto' : u >= 0.9 ? 'avvicina' : ''}">${perc(u * 100)}</span> <span class="tenue piccolo">di ${euro(p.budget)} €</span>`}</td>
+      <td><button class="pulsante piccolo" data-apri-prog="${p.id}" aria-expanded="${aperto}" aria-label="${aperto ? 'Chiudi' : 'Apri'} i dettagli di ${esc(p.nome)}">${aperto ? 'Chiudi' : 'Dettagli'}</button></td></tr>
+      ${aperto ? `<tr class="dettaglio-fattura"><td colspan="7">${dettaglioProgetto(r)}</td></tr>` : ''}`;
+  }
+  function dettaglioProgetto(r) {
+    const p = r.progetto, riga = (n, v, classe = '') => `<tr class="${classe}"><td>${n}</td><td class="num">${euro(v)}</td></tr>`;
+    const avvisi = [r.senzaContributi && `In ${r.senzaContributi === 1 ? '1 busta paga' : r.senzaContributi + ' buste paga'} mancano i contributi dell'azienda: il costo del personale è parziale.`,
+      r.daClassificare && `${r.daClassificare === 1 ? '1 importo è' : r.daClassificare + ' importi sono'} ancora da classificare.`,
+      r.senzaFattura && `${r.senzaFattura === 1 ? '1 importo non ha' : r.senzaFattura + ' importi non hanno'} una fattura abbinata: se comprende l'IVA, qui conta con l'IVA.`].filter(Boolean);
+    const righe = r.righe.slice().reverse();
+    return `<div class="griglia g2"><div><h3>Conti del progetto</h3><table class="compatta"><tbody>
+        ${riga('Spese', r.spese)}${riga('Personale', r.personale)}${riga('Costo a oggi', r.costo, 'totale')}${r.daPagare ? riga('Fatture ancora da pagare', r.daPagare) : ''}${p.budget ? riga(r.costo + r.daPagare > p.budget ? 'Oltre il budget, con le fatture da pagare' : 'Resta del budget, tolte le fatture da pagare', Math.abs(C.round2(p.budget - r.costo - r.daPagare))) : ''}
+        ${riga('Entrate', r.entrate)}${r.daIncassare ? riga('Fatture ancora da incassare', r.daIncassare) : ''}</tbody></table>
+        ${p.inizio || p.fine ? `<p class="tenue piccolo">${p.inizio ? 'Dal ' + dataIt(p.inizio) : ''} ${p.fine ? (p.inizio ? 'al ' : 'Fino al ') + dataIt(p.fine) : ''}</p>` : ''}
+        <div class="modulo"><button class="pulsante piccolo" id="prModifica">Modifica</button><button class="pulsante piccolo" id="prChiudi">${p.chiuso ? 'Riapri il progetto' : 'Chiudi il progetto'}</button><button class="pulsante piccolo" id="prExcelUno">Esporta in Excel</button>${P.inUso(stato, p.id) ? '' : '<button class="pulsante piccolo pericolo" id="prTogli">Togli</button>'}</div></div>
+      <div>${p.finanziato ? `<h3>Contributo</h3><table class="compatta"><tbody>${riga('Contributo previsto', p.contributo)}${riga('Ancora da ricevere', r.contributoDaRicevere)}${r.scopertoPrevisto == null ? '' : riga('Quota scoperta prevista', r.scopertoPrevisto)}${riga('Quota scoperta a oggi', r.scopertoOggi, 'totale')}</tbody></table>
+          <p class="tenue piccolo">La quota scoperta è la parte del costo che il contributo non paga, se l'ente riconosce tutte le spese.</p>` : ''}
+        ${avvisi.length ? `<h3>Da controllare</h3><ul>${avvisi.map((a) => `<li class="piccolo">${a}</li>`).join('')}</ul>` : ''}</div></div>
+      <h3>Movimenti, fatture aperte e personale</h3>
+      ${righe.length ? `<div class="tabella-scorre"><table class="compatta"><thead><tr><th>Data</th><th>Tipo</th><th>Descrizione</th><th>Voce</th><th class="num">Importo €</th></tr></thead><tbody>${righe.slice(0, 200).map((x) => `<tr><td>${dataIt(x.data)}</td><td class="piccolo">${x.tipo}</td><td class="desc" title="${esc(x.descrizione)}">${esc(x.descrizione)}${x.fattura && x.movimentato != null ? `<div class="tenue piccolo">fattura ${esc(x.fattura)}</div>` : ''}</td><td class="piccolo">${esc(x.voce)}</td><td class="num ${x.importo < 0 ? 'neg' : 'pos'}">${euro(x.importo)}</td></tr>`).join('')}</tbody></table></div>${righe.length > 200 ? '<p class="tenue piccolo">Mostro le ultime 200 righe: le trovi tutte nell\'Excel.</p>' : ''}` : '<p class="tenue">Ancora niente di attribuito a questo progetto.</p>'}`;
+  }
+  function moduloPerProgetto() {
+    const p = moduloProgetto, num = (n) => (n ? String(n).replace('.', ',') : '');
+    return `<div class="scelte-scadenze" id="moduloProgetto"><h3>${p.id ? 'Modifica il progetto' : 'Aggiungi un progetto'}</h3>
+      <div class="modulo"><label class="campo" for="pr_nome">Nome<input type="text" id="pr_nome" value="${esc(p.nome)}" size="28"></label>
+        <label class="campo" for="pr_cliente">Cliente o ente (facoltativo)<input type="text" id="pr_cliente" value="${esc(p.cliente)}" size="24"></label>
+        <label class="campo" for="pr_inizio">Inizio<input type="date" id="pr_inizio" value="${esc(p.inizio)}"></label><label class="campo" for="pr_fine">Fine<input type="date" id="pr_fine" value="${esc(p.fine)}"></label></div>
+      <div class="modulo" style="margin-top:10px"><label class="campo" for="pr_budget">Budget dei costi €<input type="text" id="pr_budget" value="${num(p.budget)}" size="12" inputmode="decimal" placeholder="facoltativo"></label>
+        <label class="campo"><span>&nbsp;</span><span><input type="checkbox" id="pr_finanziato" ${p.finanziato ? 'checked' : ''}> riceve un contributo</span></label>
+        <label class="campo" for="pr_contributo">Contributo previsto €<input type="text" id="pr_contributo" value="${num(p.contributo)}" size="12" inputmode="decimal" ${p.finanziato ? '' : 'disabled'}></label></div>
+      <div class="modulo" style="margin-top:12px"><button class="pulsante primario" id="prSalva">${p.id ? 'Salva' : 'Aggiungi'}</button><button class="pulsante" id="prAnnulla">Annulla</button></div></div>`;
+  }
+  function pannelloPersonaleProgetti() {
+    const mesi = [...new Set((stato.buste || []).map((b) => b.mese))].sort().reverse();
+    if (!mesi.length) return '<div class="pannello"><h2>Personale sui progetti</h2><p class="tenue">Per attribuire il lavoro delle persone servono le buste paga.</p><button class="pulsante" data-scheda="personale">Vai a Personale</button></div>';
+    if (!mesi.includes(mesePersonale)) mesePersonale = mesi[0];
+    const buste = stato.buste.filter((b) => b.mese === mesePersonale).sort((a, b) => a.nome.localeCompare(b.nome, 'it'));
+    // un progetto chiuso resta nella tabella dei mesi in cui ha avuto una quota
+    const colonne = stato.progetti.filter((p) => !p.chiuso || buste.some((b) => P.quotaDi(b, p.id))).sort((a, b) => a.nome.localeCompare(b.nome, 'it'));
+    return `<div class="pannello"><div class="testa-adempimenti"><h2>Personale sui progetti</h2><div class="modulo"><label>Mese <select id="ppMese">${mesi.map((m) => `<option value="${m}" ${m === mesePersonale ? 'selected' : ''}>${esc(B.nomeMese(m))}</option>`).join('')}</select></label><button class="pulsante" id="ppCopia">Copia dal mese prima</button></div></div>
+      <p class="tenue piccolo">Scrivi la percentuale di lavoro di ogni persona su ogni progetto. Il resto è lavoro per la struttura. Il costo viene dalla busta paga, quindi non attribuire al progetto anche stipendi e F24.</p>
+      ${colonne.length ? `<div class="tabella-scorre"><table><thead><tr><th>Nome</th><th class="num">Costo €</th>${colonne.map((p) => `<th class="num">${esc(p.nome)} %</th>`).join('')}<th class="num">Struttura</th></tr></thead><tbody>
+        ${buste.map((b) => `<tr data-ripartisci="${b.id}"><td>${esc(b.nome)}${b.mensilita.toLowerCase() !== B.nomeMese(b.mese) ? `<div class="tenue piccolo">${esc(b.mensilita)}</div>` : ''}</td><td class="num">${euro(B.costo(b))}${b.contributiAzienda == null ? '<div class="tenue piccolo">senza contributi azienda</div>' : ''}</td>
+          ${colonne.map((p) => `<td class="num"><input type="text" inputmode="decimal" size="4" class="ppQuota" data-prog="${p.id}" aria-label="Percentuale di ${esc(b.nome)} su ${esc(p.nome)}" value="${String(P.quotaDi(b, p.id) || '').replace('.', ',')}" placeholder="0" ${p.chiuso ? 'disabled' : ''}></td>`).join('')}<td class="num">${perc(P.struttura(b))}</td></tr>`).join('')}</tbody></table></div>` : '<p class="tenue">Tutti i progetti sono chiusi.</p>'}</div>`;
+  }
+  function collegaProgetti(conti) {
+    const p = progettoAperto && P.trova(stato, progettoAperto);
+    const apriModulo = (x) => { moduloProgetto = x; disegna(); $('#moduloProgetto').scrollIntoView({ block: 'center' }); $('#pr_nome').focus(); };
+    $('#prNuovo').onclick = () => apriModulo({});
+    if ($('#prExcel')) $('#prExcel').onclick = () => esportaProgetti(conti.filter((r) => mostraChiusi || !r.progetto.chiuso));
+    if ($('#prChiusi')) $('#prChiusi').onchange = (e) => { mostraChiusi = e.target.checked; disegna(); };
+    $('#prIva').onchange = (e) => { stato.progettiSenzaIva = e.target.checked; salva(); disegna(); };
+    $$('[data-apri-prog]').forEach((b) => (b.onclick = () => { progettoAperto = progettoAperto === b.dataset.apriProg ? null : b.dataset.apriProg; disegna(); const el = $(`[data-apri-prog="${b.dataset.apriProg}"]`); if (el) el.focus({ preventScroll: true }); }));
+    if (p && $('#prModifica')) {
+      $('#prModifica').onclick = () => apriModulo({ ...p });
+      $('#prExcelUno').onclick = () => esportaProgetti(conti.filter((r) => r.progetto === p));
+      $('#prChiudi').onclick = () => {
+        const r = conti.find((x) => x.progetto === p);
+        if (p.chiuso) P.riapri(p);
+        else {
+          if ((r.daPagare || r.daIncassare) && !confirm(`${p.nome} ha ancora fatture da saldare. Restano collegate al progetto anche se lo chiudi.\n\nLo chiudo?`)) return;
+          P.chiudi(p, oggiISO()); if (!mostraChiusi) progettoAperto = null;
+        }
+        salva(); disegna(); avviso(p.chiuso ? `${p.nome} è chiuso: non compare più nei menu.` : `${p.nome} è di nuovo aperto.`);
+      };
+      if ($('#prTogli')) $('#prTogli').onclick = () => { if (!confirm(`Tolgo il progetto ${p.nome}?`)) return; P.togli(stato, p.id); progettoAperto = null; moduloProgetto = null; salva(); disegna(); };
+    }
+    if (moduloProgetto) {
+      $('#pr_finanziato').onchange = (e) => { $('#pr_contributo').disabled = !e.target.checked; if (e.target.checked) $('#pr_contributo').focus(); };
+      $('#prAnnulla').onclick = () => { moduloProgetto = null; disegna(); };
+      $('#prSalva').onclick = () => {
+        const importi = {};
+        for (const k of ['budget', 'contributo']) {
+          const campo = $('#pr_' + k), t = campo.value.trim(), v = t && !campo.disabled ? C.parseAmount(t) : 0;
+          if (v == null) return errore('Non capisco l\'importo: scrivilo come 1.234,56.', campo);
+          importi[k] = v;
+        }
+        const nuovo = !moduloProgetto.id;
+        const esito = P.salvaProgetto(stato, { id: moduloProgetto.id, nome: $('#pr_nome').value, cliente: $('#pr_cliente').value, inizio: $('#pr_inizio').value, fine: $('#pr_fine').value, finanziato: $('#pr_finanziato').checked, ...importi });
+        if (esito.errore) return errore(esito.errore, $('#pr_' + esito.campo));
+        moduloProgetto = null; salva(); disegna(); avviso(nuovo ? `Progetto aggiunto: ora puoi attribuirgli spese ed entrate.` : 'Progetto aggiornato.');
+      };
+    }
+  }
+  function collegaPersonaleProgetti() {
+    if ($('#ppMese')) {
+      $('#ppMese').onchange = (e) => { mesePersonale = e.target.value; disegna(); $('#ppMese').focus(); };
+      $('#ppCopia').onclick = () => {
+        const e = P.copiaQuote(stato, mesePersonale); if (e.copiate) salva(); disegna();
+        avviso((e.copiate ? `Percentuali copiate per ${e.copiate === 1 ? '1 busta' : e.copiate + ' buste'}.` : 'Niente da copiare: le buste sono già ripartite, oppure prima non c\'erano percentuali.') + (e.chiusi ? ' Ho lasciato fuori i progetti chiusi.' : ''));
+      };
+      $$('.ppQuota').forEach((i) => (i.onchange = () => {
+        const b = stato.buste.find((x) => x.id === i.closest('tr').dataset.ripartisci), t = i.value.replace('%', '').trim(), v = t ? C.parseAmount(t) : 0;
+        const guaio = P.impostaQuota(b, i.dataset.prog, v == null ? NaN : v);
+        if (guaio) return setTimeout(() => { if (!i.isConnected) return; i.value = String(P.quotaDi(b, i.dataset.prog) || '').replace('.', ','); errore(guaio, i); }); // a campo lasciato: prima il cursore si perderebbe
+        salva();
+        i.closest('tr').lastElementChild.textContent = perc(P.struttura(b));
+        if (!moduloProgetto) disegnaElencoProgetti(); // un modulo aperto a metà non si perde
+      }));
+    }
+  }
+  function esportaProgetti(conti) {
+    const X = window.XLSX, fogli = X.utils.book_new(), nomi = P.nomiFogli(conti.map((r) => r.progetto.nome));
+    const foglio = (righe, larghezze, nome) => {
+      const ws = X.utils.json_to_sheet(righe); ws['!cols'] = larghezze.map((wch) => ({ wch }));
+      Object.keys(ws).forEach((k) => { if (ws[k].t === 'n') ws[k].z = '#,##0.00'; });
+      X.utils.book_append_sheet(fogli, ws, nome);
+    };
+    foglio(conti.map((r) => { const p = r.progetto; return { Progetto: p.nome, 'Cliente o ente': p.cliente, Stato: p.chiuso ? 'chiuso' : 'aperto', Inizio: dataIt(p.inizio), Fine: dataIt(p.fine), 'Entrate €': r.entrate, 'Spese €': r.spese, 'Personale €': r.personale, 'Costo €': r.costo, 'Risultato €': r.risultato, 'Da pagare €': r.daPagare, 'Da incassare €': r.daIncassare,
+      'Budget €': p.budget || null, 'Budget usato %': r.usato == null ? null : C.round2(r.usato * 100), 'Contributo €': p.finanziato ? p.contributo : null, 'Quota scoperta a oggi €': p.finanziato ? r.scopertoOggi : null, Importi: P.senzaIva(stato) ? 'senza IVA se c\'è la fattura' : 'con IVA' }; }),
+    [30, 24, 9, 11, 11, ...Array(11).fill(14), 26], 'Riepilogo');
+    conti.forEach((r, i) => foglio([...r.righe.map((x) => ({ Data: dataIt(x.data), Tipo: x.tipo, Descrizione: x.descrizione, Fattura: x.fattura, Voce: x.voce, 'Movimento €': x.movimentato, 'Importo nel progetto €': x.importo, Nota: x.nota })),
+      { Data: '', Tipo: '', Descrizione: 'Risultato, senza le fatture ancora aperte', Fattura: '', Voce: '', 'Movimento €': null, 'Importo nel progetto €': r.risultato, Nota: '' }], [11, 13, 60, 30, 36, 13, 22, 34], nomi[i]));
+    X.writeFile(fogli, `${stato.azienda.nome} - ${conti.length === 1 ? 'progetto ' + nomi[0] : 'progetti'}.xlsx`);
+  }
+
   // ---------- cruscotti da condividere ----------
   function scegliCruscotto() {
     blocca('Quale cruscotto vuoi condividere?', `<p>L'app crea un file che si apre con un doppio clic. Chi lo riceve legge i numeri, ma non può cambiare i tuoi dati.</p>
@@ -2096,7 +2302,7 @@
     const righe = movs.flatMap((m) => C.quote(m).map((q, i, tutte) => {
       const v = voci.get(q.voceId), su = v && v.madre ? voci.get(v.madre) : v;
       const fa = perMov.get(m.id);
-      return { Data: dataIt(C.dataContabile(m)), 'Data spesa': m.dataCassa ? dataIt(m.data) : '', Conto: conti.get(m.contoId), Descrizione: m.descrizione, Importo: q.importo, Codice: v ? v.codice : '', Voce: su ? su.nome : 'DA CLASSIFICARE', Sottovoce: v && v.madre ? v.nome : '', ...(conBilancio ? { Bilancio: v ? C.bilancio(stato, v) : '' } : {}), Tipo: v ? v.tipo : '', Nota: [m.nota, q.nota].filter(Boolean).join(' - '), Diviso: tutte.length > 1 ? `parte ${i + 1} di ${tutte.length}` : '', Fattura: fa ? `${fa.numero} - ${fa.controparte}` : '' };
+      return { Data: dataIt(C.dataContabile(m)), 'Data spesa': m.dataCassa ? dataIt(m.data) : '', Conto: conti.get(m.contoId), Descrizione: m.descrizione, Importo: q.importo, Codice: v ? v.codice : '', Voce: su ? su.nome : 'DA CLASSIFICARE', Sottovoce: v && v.madre ? v.nome : '', ...(conBilancio ? { Bilancio: v ? C.bilancio(stato, v) : '' } : {}), Tipo: v ? v.tipo : '', Nota: [m.nota, q.nota].filter(Boolean).join(' - '), Diviso: tutte.length > 1 ? `parte ${i + 1} di ${tutte.length}` : '', Fattura: fa ? `${fa.numero} - ${fa.controparte}` : '', ...(stato.usaProgetti ? { Progetto: ((P.quote(m, fa)[i] && P.trova(stato, P.quote(m, fa)[i].progettoId)) || { nome: '' }).nome } : {}) };
     }));
     const ws1 = X.utils.json_to_sheet(righe); ws1['!cols'] = [{ wch: 11 }, { wch: 11 }, { wch: 16 }, { wch: 70 }, { wch: 12 }, { wch: 8 }, { wch: 40 }, { wch: 30 }, { wch: 10 }, { wch: 20 }];
     const rep = C.riepilogoAnno(stato, anno);

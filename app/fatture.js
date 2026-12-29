@@ -217,6 +217,7 @@
     // la voce della fattura passa al movimento, salvo scelte fatte a mano; se la fattura non ce l'ha, la prende dal movimento
     if (m && f.voceId && m.origine !== 'manuale' && !interno(stato, m)) { m.voceId = f.voceId; m.origine = 'fattura'; }
     else if (m && !f.voceId) ereditaVoce(stato, f, m);
+    if (m && !f.mese && !f.progettoId && m.progettoId && !m.parti) { f.progettoId = m.progettoId; f.progettoDa = m.id; } // lo stesso per il progetto
   }
   /* La voce già data al movimento vale anche per la fattura, se è una voce sola e del tipo giusto.
      voceDa ricorda il movimento: finché nessuno sceglie la voce della fattura, segue la sua. */
@@ -237,6 +238,7 @@
   function separa(stato, f, movId) {
     f.movimenti = f.movimenti.filter((id) => id !== movId);
     if (f.voceDa === movId) { f.voceId = null; delete f.voceDa; }
+    if (f.progettoDa === movId) { f.progettoId = null; delete f.progettoDa; }
     f.separati = [...(f.separati || []).filter((id) => id !== movId), movId]; // l'abbinamento automatico non lo ripropone
     const m = stato.movimenti.find((x) => x.id === movId);
     if (m && m.origine === 'fattura') { m.voceId = null; m.origine = null; C.applicaRegole(stato); }

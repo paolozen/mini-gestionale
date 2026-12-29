@@ -304,3 +304,6 @@ select.rCambia { max-width: 280px; }
   #foglio:not(:empty) { display: block; font-size: 14pt; }
   #foglio .password-copie { border: 2px solid #000; background: none; margin: 24px 0; }
 }
+
+/* progetto, sotto la voce */
+select.sProgetto { display: block; margin-top: 5px; max-width: 260px; }
