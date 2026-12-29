@@ -4,6 +4,10 @@
 (function (root) {
   'use strict';
   const VERSIONI = [
+    { numero: '0.15.1', data: '2026-12-29', novita: [
+      'Corretto: molte carte di credito scrivono le spese in positivo e l\'app le prendeva per entrate. Ora se ne accorge quando importi il file e propone di invertire i segni.',
+      'Se hai già importato una carta con i segni sbagliati, premi "Inverti i segni" accanto a quell\'importazione. Le voci scelte a mano restano.',
+      'Se il saldo di una carta è positivo, l\'app ti avvisa nel Cruscotto e in Conti ti dice la causa probabile.'] },
     { numero: '0.15.0', data: '2026-12-29', novita: [
       'Progetti: per ognuno vedi entrate, spese, personale, risultato e budget usato. Se il progetto riceve un contributo, vedi anche la quota che resta scoperta. Li attivi da Impostazioni, in Voci e regole.',
       'Attribuisci a un progetto i movimenti, uno alla volta o più insieme, e le fatture. Se una spesa riguarda più progetti, la dividi.',

@@ -927,6 +927,7 @@
         <div class="indicatore"><div class="etichetta">Risultato di cassa</div><div class="valore ${t.risultato >= 0 ? 'pos' : 'neg'}">${euro(t.risultato)} €</div><div class="nota">entrate meno uscite, senza i giroconti</div></div>
         <div class="indicatore"><div class="etichetta">Liquidità al ${dataIt(fine)}</div><div class="valore">${euro(liquidita)} €</div><div class="nota">somma dei saldi dei conti</div></div>
       </div>
+      ${C.cartePositive(stato, fine).map((x) => `<div class="barra-attenzione carta-positiva"><span><b>Il saldo di ${esc(x.conto.nome)} è positivo: ${euro(x.saldo)} €.</b> Una carta di credito dovrebbe stare a zero o sotto zero, quindi anche la liquidità è troppo alta.</span><button class="pulsante piccolo" data-scheda="conti">Vedi la causa</button></div>`).join('')}
       ${pannelloAdempimenti()}
       <div class="griglia g2">
         <div class="pannello grafico"><h2>Entrate e uscite per mese</h2>${rep.mesi.some((m) => m.entrate || m.uscite) ? K.grafico(rep.mesi) : `<p class="tenue">Nessun movimento nel ${anno}. <button class="come-link" data-scheda="importa">Importa un estratto</button> per vedere il grafico.</p>`}
@@ -1186,7 +1187,19 @@
   // ---------- importazione ----------
   function mappaPer(conto, intest) {
     const m = conto.mappatura;
-    return m && m.intestazioni === intest.join('|') ? m.mappa : C.mappaturaAutomatica(intest);
+    return m && m.intestazioni === intest.join('|') ? JSON.parse(JSON.stringify(m.mappa)) : C.mappaturaAutomatica(intest);
+  }
+  // le carte scrivono spesso le spese in positivo: la spunta parte già messa, e chi importa può toglierla
+  function proponiSegni() {
+    const { contoId, rows, h, mappa } = importazione, conto = stato.conti.find((c) => c.id === contoId);
+    if (conto.tipo !== 'carta') delete mappa.inverti;
+    else if (mappa.inverti === undefined && C.speseInPositivo(C.costruisciMovimenti(rows, h, mappa).movimenti)) mappa.inverti = true;
+  }
+  function invertiImportazione(id) {
+    const i = stato.importazioni.find((x) => x.id === id), n = stato.movimenti.filter((m) => m.importazione === id).length;
+    if (!confirm(`Cambio segno ai ${n} movimenti di "${i.file}"? Le entrate diventano spese e le spese entrate. Le voci scelte a mano restano.\n\nPuoi tornare indietro premendo di nuovo lo stesso pulsante.`)) return;
+    const e = F.invertiSegni(stato, id); annullabile = null; proposta = null; divisione = null; salva(); disegna();
+    avviso(`Segni invertiti in ${e.invertiti} movimenti.${e.abbinate ? ` Fatture abbinate: ${e.abbinate}.` : ''}${e.daRivedere ? ` ${e.daRivedere} sono in una voce del verso opposto: controllali in Movimenti.` : ''}`);
   }
   function disegnaImporta() {
     if (!stato.conti.length) {
@@ -1207,7 +1220,7 @@
             <input type="file" id="iFile" accept=".csv,.xls,.xlsx,.txt" class="file-nascosto"></label></div>
       </div>
       ${stato.importazioni.length ? `<div class="pannello"><h2>Importazioni fatte</h2><table><thead><tr><th>Quando</th><th>Conto</th><th>File</th><th class="num">Aggiunti</th><th class="num">Già presenti</th><th></th></tr></thead><tbody>
-        ${stato.importazioni.slice().reverse().map((i) => `<tr><td>${dataIt(i.quando.slice(0, 10))}</td><td>${esc((stato.conti.find((c) => c.id === i.contoId) || {}).nome)}</td><td>${esc(i.file)}</td><td class="num">${i.aggiunti}</td><td class="num">${i.doppioni}</td><td><button class="pulsante piccolo pericolo" data-annulla="${i.id}">Annulla</button></td></tr>`).join('')}
+        ${stato.importazioni.slice().reverse().map((i) => `<tr><td>${dataIt(i.quando.slice(0, 10))}</td><td>${esc((stato.conti.find((c) => c.id === i.contoId) || {}).nome)}</td><td>${esc(i.file)}</td><td class="num">${i.aggiunti}</td><td class="num">${i.doppioni}</td><td>${(stato.conti.find((c) => c.id === i.contoId) || {}).tipo === 'carta' ? `<button class="pulsante piccolo" data-inverti="${i.id}">Inverti i segni</button> ` : ''}<button class="pulsante piccolo pericolo" data-annulla="${i.id}">Annulla</button></td></tr>`).join('')}
       </tbody></table></div>` : ''}`;
     const zona = $('#zona');
     const leggi = (file) => {
@@ -1220,6 +1233,7 @@
           const conto = stato.conti.find((c) => c.id === contoId);
           const h = C.trovaIntestazione(rows);
           importazione = { file: file.name, contoId, rows, h, mappa: mappaPer(conto, rows[h]) };
+          proponiSegni();
           disegna();
         } catch (e) { console.error(e); errore('Non riesco a leggere questo file.'); }
       });
@@ -1228,6 +1242,7 @@
     zona.ondragover = (e) => { e.preventDefault(); zona.classList.add('sopra'); };
     zona.ondragleave = () => zona.classList.remove('sopra');
     zona.ondrop = (e) => { e.preventDefault(); zona.classList.remove('sopra'); leggi(e.dataTransfer.files[0]); };
+    $$('[data-inverti]').forEach((b) => (b.onclick = () => invertiImportazione(b.dataset.inverti)));
     $$('[data-annulla]').forEach((b) => (b.onclick = () => {
       const id = b.dataset.annulla;
       const n = stato.movimenti.filter((m) => m.importazione === id).length;
@@ -1248,6 +1263,7 @@
     const tot = daAggiungere.reduce((s, m) => s + m.importo, 0);
     const contiPayPal = stato.conti.filter((c) => c.tipo === 'pagamenti');
     const contoSbagliato = C.sembraPayPal(intest) && conto.tipo !== 'pagamenti';
+    const dubbiSegni = conto.tipo === 'carta' && C.speseInPositivo(movimenti), opposti = conto.tipo === 'carta' ? C.giaConSegnoOpposto(stato, conto.id, daAggiungere) : 0;
     const okMappa = mappa.data >= 0 && (mappa.importo >= 0 || mappa.entrate >= 0 || mappa.uscite >= 0);
     $('#contenuto').innerHTML = `
       <div class="pannello">
@@ -1264,9 +1280,13 @@
           ${promemoria.length ? `<br><span class="tenue">${promemoria.length} righe "Promemoria" di PayPal verranno ignorate: non spostano soldi.</span>` : ''}
           ${scartate.length ? `<br><span class="tenue">${scartate.length} righe senza data o importo verranno ignorate (intestazioni, totali, righe vuote).</span>` : ''}</p>`
         : '<p class="ko">Indica almeno la colonna della data e quella dell\'importo.</p>'}
+        ${okMappa && conto.tipo === 'carta' ? `<div class="aiuto" id="aSegni" style="margin:0 0 12px"><label><input type="checkbox" id="aInverti" ${mappa.inverti ? 'checked' : ''}> <b>Inverti i segni</b></label>
+          <div class="piccolo">${mappa.inverti ? 'Questo file scrive le spese in positivo: con la spunta l\'app le registra come uscite e i rimborsi come entrate.' : dubbiSegni ? '<b>Attenzione:</b> gli importi sono quasi tutti positivi, quindi le spese della carta diventerebbero entrate. Metti la spunta.' : 'Serve se il file scrive le spese in positivo.'}
+          ${daAggiungere.length ? `Esempio: ${esc(daAggiungere[0].descrizione)}, <b class="${daAggiungere[0].importo < 0 ? 'neg' : 'pos'}">${euro(daAggiungere[0].importo)} €</b>, sarà ${daAggiungere[0].importo < 0 ? 'una spesa' : 'un\'entrata'}.` : ''}</div></div>` : ''}
+        ${opposti ? `<div class="barra-attenzione" id="aOpposti"><span><b>${opposti === 1 ? '1 movimento c\'è' : `${opposti} movimenti ci sono`} già con il segno opposto.</b> Se importi adesso li conti due volte. Annulla e premi prima "Inverti i segni" accanto all'importazione di allora.</span></div>` : ''}
         <div class="modulo"><button class="pulsante primario" id="aConferma" ${okMappa && daAggiungere.length ? '' : 'disabled'}>Importa</button><button class="pulsante" id="aAnnulla">Annulla</button></div>
       </div>`;
-    $$('[data-passa]').forEach((b) => (b.onclick = () => { importazione.contoId = b.dataset.passa; importazione.mappa = mappaPer(stato.conti.find((c) => c.id === b.dataset.passa), intest); disegna(); }));
+    $$('[data-passa]').forEach((b) => (b.onclick = () => { importazione.contoId = b.dataset.passa; importazione.mappa = mappaPer(stato.conti.find((c) => c.id === b.dataset.passa), intest); proponiSegni(); disegna(); }));
     $$('[data-col]').forEach((s) => (s.onchange = () => {
       const i = Number(s.dataset.col), v = s.value;
       ['data', 'dataCassa', 'importo', 'entrate', 'uscite'].forEach((k) => { if (mappa[k] === i) mappa[k] = -1; });
@@ -1275,8 +1295,10 @@
       else if (v) { mappa[v] = i; if (v === 'importo') mappa.entrate = mappa.uscite = -1; if (v === 'entrate' || v === 'uscite') mappa.importo = -1; }
       disegna();
     }));
+    if ($('#aInverti')) $('#aInverti').onchange = (e) => { mappa.inverti = e.target.checked; disegna(); $('#aInverti').focus(); };
     $('#aAnnulla').onclick = () => { importazione = null; disegna(); };
     $('#aConferma').onclick = () => {
+      if (opposti && !confirm(`${opposti === 1 ? '1 movimento è' : `${opposti} movimenti sono`} già nell'app con il segno opposto: importandoli li conti due volte.\n\nImporto lo stesso?`)) return;
       conto.mappatura = { intestazioni: intest.join('|'), mappa: JSON.parse(JSON.stringify(mappa)) };
       const esito = C.importa(stato, conto.id, movimenti, file);
       if (esito.aggiunti) { stato.importatoDopoBackup = true; stato.backupRimandato = null; }
@@ -1290,11 +1312,24 @@
   }
 
   // ---------- conti ----------
+  /* Perché una carta risulta in credito, e che cosa fare. */
+  function avvisoCarta(x) {
+    const nome = esc(x.conto.nome), testi = {
+      segni: `Il file della carta scrive le spese in positivo e l'app le ha prese per entrate. Inverti i segni: ${x.importazioni.map((i) => `<button class="pulsante piccolo primario" data-inverti="${i.id}">Inverti ${esc(i.file)}</button>`).join(' ')}`,
+      iniziale: 'Il saldo iniziale è positivo. Scrivi 0, oppure il debito di quel giorno con il segno meno. Il massimale non va scritto.',
+      ricevuti: 'Tra i movimenti della carta ci sono pagamenti ricevuti che l\'app riporta già dalla banca: contano due volte. Annulla quell\'importazione, togli quelle righe dal file e caricalo di nuovo.',
+      addebiti: `Gli addebiti pagati dalla banca superano le spese registrate sulla carta (${x.spese}). Forse manca qualche estratto della carta, oppure nella voce dell'addebito sono finite altre uscite della banca. Se il primo addebito riguarda spese di prima, scrivi quel debito nel saldo iniziale con il segno meno.`,
+    };
+    return `<div class="aiuto carta-positiva" style="margin:0 0 14px"><b>Il saldo di ${nome} è positivo: ${euro(x.saldo)} €.</b> Dovrebbe essere zero o negativo.
+      <ul>${x.cause.map((c) => `<li>${testi[c]}</li>`).join('')}</ul>
+      <div class="modulo"><button class="pulsante piccolo" data-vedi-carta="${x.conto.id}" data-cosa="spese">Vedi i movimenti della carta</button>${x.addebiti ? `<button class="pulsante piccolo" data-vedi-carta="${x.conto.id}" data-cosa="addebiti">Vedi gli addebiti in banca</button>` : ''}</div></div>`;
+  }
   function disegnaConti() {
     const s = C.saldi(stato);
     $('#contenuto').innerHTML = `
       <div class="pannello">
         <h2>I tuoi conti</h2>
+        ${C.cartePositive(stato, oggiISO()).map(avvisoCarta).join('')}
         ${stato.conti.length ? `<table><thead><tr><th>Nome</th><th>Tipo</th><th>Saldo iniziale</th><th class="num">Saldo attuale €</th><th>Verifica con l'estratto</th><th></th></tr></thead><tbody>
           ${stato.conti.map((c) => {
             const ver = c.verifiche && c.verifiche[c.verifiche.length - 1];
@@ -1349,6 +1384,12 @@
       if (c.tipo === 'cassa') scheda = 'cassa';
       salva(); disegna(); avviso(c.tipo === 'cassa' ? 'Cassa aggiunta: qui scrivi incassi e spese in contanti.' : 'Conto aggiunto.');
     };
+    $$('[data-inverti]').forEach((b) => (b.onclick = () => invertiImportazione(b.dataset.inverti)));
+    $$('[data-vedi-carta]').forEach((b) => (b.onclick = () => {
+      const v = stato.voci.find((x) => x.contoCollegatoId === b.dataset.vediCarta);
+      Object.assign(filtri, { conto: b.dataset.cosa === 'spese' ? b.dataset.vediCarta : '', voce: b.dataset.cosa === 'addebiti' && v ? v.id : '', mese: '', testo: '', progetto: '' });
+      scheda = 'movimenti'; disegna(); window.scrollTo(0, 0);
+    }));
     $$('tr[data-conto]').forEach((tr) => {
       const c = stato.conti.find((x) => x.id === tr.dataset.conto);
       $('.cSaldo', tr).onchange = (e) => { c.saldoIniziale = C.parseAmount(e.target.value) || 0; salva(); disegna(); };

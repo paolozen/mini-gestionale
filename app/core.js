@@ -148,7 +148,7 @@
       const colonne = importo < 0 && mappa.descrizione.includes(iOggetto) ? [...mappa.descrizione.filter((i) => i !== iOggetto), iOggetto] : mappa.descrizione;
       const descrizione = colonne.map((i) => pulisci(riga[i])).filter(Boolean).join(' · ');
       const dataCassa = mappa.dataCassa >= 0 ? parseDate(riga[mappa.dataCassa]) : null;
-      movimenti.push({ data, dataCassa: dataCassa && dataCassa !== data ? dataCassa : null, descrizione, importo });
+      movimenti.push({ data, dataCassa: dataCassa && dataCassa !== data ? dataCassa : null, descrizione, importo: mappa.inverti ? -importo : importo });
     }
     return { movimenti, scartate, promemoria };
   }
@@ -756,6 +756,33 @@
     return out;
   }
 
+  // ---------- segni della carta ----------
+  /* Molte carte scrivono le spese in positivo: prese così diventerebbero entrate, e il saldo un credito.
+     Vero se gli importi sono quasi tutti positivi; sotto i 3 movimenti non si può dire. */
+  function speseInPositivo(movimenti) {
+    return movimenti.length >= 3 && movimenti.filter((m) => m.importo > 0).length / movimenti.length >= 0.8;
+  }
+  /* Quanti dei movimenti da importare ci sono già con il segno opposto: importarli li conterebbe due volte. */
+  const giaConSegnoOpposto = (stato, contoId, movimenti) => separaDoppioni(stato.movimenti, contoId, movimenti.map((m) => ({ ...m, importo: -m.importo }))).doppioni.length;
+  /* Il saldo di una carta è zero o negativo. Per ogni carta in positivo restituisce { conto, saldo, cause }, dove cause contiene
+     'segni' (con le importazioni da invertire), 'iniziale', 'ricevuti', 'addebiti'. Un piccolo credito dovuto a un rimborso non si segnala. */
+  function cartePositive(stato, alGiorno) {
+    const effettivi = movimentiEffettivi(stato);
+    return saldi(stato, alGiorno).filter((x) => x.conto.tipo === 'carta' && x.saldo > 0.005).map(({ conto, saldo }) => {
+      const suoi = effettivi.filter((m) => m.contoId === conto.id && !(conto.dataSaldoIniziale && m.dataC < conto.dataSaldoIniziale) && !(alGiorno && m.dataC > alGiorno));
+      const propri = suoi.filter((m) => !m.specchio), addebiti = suoi.filter((m) => m.specchio && m.importo > 0), positivi = propri.filter((m) => m.importo > 0);
+      const importazioni = stato.importazioni.filter((i) => i.contoId === conto.id && speseInPositivo(stato.movimenti.filter((m) => m.importazione === i.id)));
+      const vicini = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) <= 7 * 86400000;
+      const ricevuti = positivi.filter((m) => addebiti.some((a) => Math.abs(a.importo - m.importo) < 0.005 && vicini(a.dataC, m.dataC)));
+      const cause = [];
+      if (importazioni.length) cause.push('segni');
+      if (Number(conto.saldoIniziale) > 0) cause.push('iniziale');
+      if (!importazioni.length && ricevuti.length) cause.push('ricevuti');
+      if (!cause.length && addebiti.length && saldo > positivi.reduce((s, m) => s + m.importo, 0) + 0.005) cause.push('addebiti');
+      return { conto, saldo, cause, importazioni, spese: propri.length - positivi.length, addebiti: addebiti.length };
+    }).filter((x) => x.cause.length);
+  }
+
   // ---------- cassa contanti ----------
   /* I contanti si scrivono a mano. Versamenti e prelievi invece arrivano dalla banca: la voce collegata
      alla cassa crea da sola il movimento opposto, come per l'addebito di una carta.
@@ -832,7 +859,7 @@
     uid, round2, norm, pulisci, parseDate, parseAmount, parseCSV, leggiFile,
     trovaIntestazione, mappaturaAutomatica, costruisciMovimenti, separaDoppioni,
     madreDi, sottovoci, nomeVoce, bilancio, aggiungiSottovoce, togliVoce, aggiungiSottovociPronte, vociSocietaMancanti, aggiungiVociSocieta, modelloDi, aggiungiRegola, cambiaVoceRegola,
-    addebitiDaRiconoscere, preparaCassa, scriviInCassa, registroCassa, elencoCassa,
+    addebitiDaRiconoscere, speseInPositivo, giaConSegnoOpposto, cartePositive, preparaCassa, scriviInCassa, registroCassa, elencoCassa,
     regolaVale, applicaRegole, suggerisciParola, testoGenerico, versoOpposto, movimentiEffettivi, saldi, riepilogoAnno,
     VOCE_DIVISA, quote, calcolaParti, dividi, unisci, divisioneSimile,
     gruppiDaClassificare, classificaGruppo, annullaGruppo, gruppoDaElenco, sembraPayPal, passiAvvio, serveBackup, aggiungiRegoleComuni, nomeEmittente,

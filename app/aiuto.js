@@ -38,7 +38,7 @@ window.AIUTO = [
   ['importa', 'Importare i movimenti', `
     <p>L'app legge file Excel (.xlsx, .xls) e CSV. Scegli il conto, carica il file e controlla l'anteprima: sopra ogni colonna vedi come l'app la userà. Se una colonna ha il ruolo sbagliato, correggila. L'app ricorda la scelta per quel conto.</p>
     <p><b>PayPal:</b> scarica il report delle attività in CSV e caricalo sul conto PayPal. Se scegli un conto di altro tipo, l'app ti avvisa.</p>
-    <p><b>Carte di credito:</b> indica la colonna con la data di addebito, se c'è. L'app conta la spesa nel giorno in cui i soldi escono dalla banca.</p>
+    <p><b>Carte di credito:</b> indica la colonna con la data di addebito, se c'è. L'app conta la spesa nel giorno in cui i soldi escono dalla banca. Se il file scrive le spese in positivo, nell'anteprima trovi la spunta "Inverti i segni" già messa: controlla che l'esempio sia una spesa.</p>
     <p>Hai caricato il file sbagliato? Nella scheda Importa premi "Annulla" accanto a quell'importazione.</p>`],
   ['classifica', 'Classificare', `
     <p>La scheda Classifica raggruppa i movimenti simili. Scegli una voce e l'app la assegna a tutto il gruppo. Se lasci la spunta su "Ricorda", crea anche una regola: varrà per i prossimi movimenti che contengono il testo in grassetto.</p>
@@ -96,6 +96,7 @@ window.AIUTO = [
       <li>Cerca un periodo che non hai importato, per esempio tra un file e l'altro.</li>
       <li>Controlla di aver caricato ogni file sul conto giusto: lo vedi nell'elenco della scheda Importa.</li>
       <li>Se usi una carta di credito, verifica che l'addebito in banca abbia la voce della carta.</li>
+      <li>Il saldo della carta dovrebbe essere zero o negativo. Se è positivo, in Conti leggi la causa probabile. Se l'app ha preso le spese per entrate, premi "Inverti i segni".</li>
     </ul>`],
   ['dati', 'Dove sono i dati e come salvarli', `
     <p><b>Con Chrome o Edge</b> l'app salva i dati in una cartella che scegli tu, nel file "dati mini gestionale.json". Lo aggiorna a ogni modifica: in alto a sinistra leggi l'ora dell'ultimo salvataggio. L'app non invia i dati a nessuno e funziona anche senza internet.</p>

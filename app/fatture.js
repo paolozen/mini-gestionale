@@ -294,6 +294,26 @@
       .filter((c) => { const r = Math.abs(c.m.importo) / tot; return !limiti || (r >= 0.4 && r <= 1.6); })
       .sort((a, b) => a.vicino - b.vicino).slice(0, 5);
   }
+  /* Cambia segno a tutti i movimenti di un'importazione, per le carte che scrivono le spese in positivo. Le voci scelte a mano
+     restano; quelle date dalle regole si ricalcolano, perché una regola può valere per un segno solo. Gli abbinamenti fatti con
+     il segno sbagliato si sciolgono. daRivedere: movimenti rimasti in una voce del verso opposto. */
+  function invertiSegni(stato, impId) {
+    const movs = stato.movimenti.filter((m) => m.importazione === impId), ids = new Set(movs.map((m) => m.id));
+    (stato.fatture || []).concat(stato.buste || []).forEach((f) => f.movimenti.filter((id) => ids.has(id)).forEach((id) => separa(stato, f, id)));
+    const prima = new Map();
+    movs.forEach((m) => {
+      m.importo = -m.importo;
+      if (m.parti) m.parti.forEach((p) => { p.importo = -p.importo; });
+      if (m.origine === 'regola') { prima.set(m.id, m.voceId); m.voceId = null; m.origine = null; }
+    });
+    C.applicaRegole(stato);
+    const voci = new Map(stato.voci.map((v) => [v.id, v]));
+    movs.forEach((m) => { const v = voci.get(prima.get(m.id)); if (!m.voceId && v && !C.versoOpposto(v, m.importo)) { m.voceId = v.id; m.origine = 'regola'; } });
+    // i prossimi file con le stesse colonne si leggono nello stesso modo
+    const imp = stato.importazioni.find((i) => i.id === impId), conto = imp && stato.conti.find((c) => c.id === imp.contoId);
+    if (conto && conto.mappatura) conto.mappatura.mappa.inverti = !C.speseInPositivo(movs);
+    return { invertiti: movs.length, abbinate: abbinaAutomatico(stato, { soloNome: true }), daRivedere: movs.filter((m) => C.quote(m).some((q) => C.versoOpposto(voci.get(q.voceId), m.importo))).length };
+  }
   function riepilogo(stato, oggi) {
     const r = { ricevuta: { aperte: 0, residuo: 0, scadute: 0, residuoScaduto: 0 }, emessa: { aperte: 0, residuo: 0, scadute: 0, residuoScaduto: 0 } };
     (stato.fatture || []).forEach((f) => {
@@ -309,7 +329,7 @@
 
   const Fatture = {
     leggiXML, estraiDaP7M, testiDaFile, direzione, nuovaFattura, importaFatture, annullaImportazione, togliFattura,
-    statoPagamento, candidati, abbina, separa, cambiaVoce, aggiornaVoci, abbinaAutomatico, proposteInEuro, riepilogo, fatturaDelMovimento, segnoAtteso, chiaveFattura, NOTE_CREDITO,
+    statoPagamento, candidati, abbina, separa, cambiaVoce, aggiornaVoci, abbinaAutomatico, invertiSegni, proposteInEuro, riepilogo, fatturaDelMovimento, segnoAtteso, chiaveFattura, NOTE_CREDITO,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Fatture;
   else root.Fatture = Fatture;
