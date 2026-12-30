@@ -850,7 +850,7 @@
     $('#adScegli').onclick = () => { scegliScadenze = !scegliScadenze; if (scegliScadenze) adempimentiAperti = true; disegna(); };
     // il pulsante porta alla scheda Fatture già filtrata; il cambio di scheda lo fa il gestore generale
     $$('[data-ad-fatture]').forEach((b) => (b.onclick = () => {
-      const f = elenco[Number(b.dataset.adFatture)].filtroFatture;
+      const f = elenco[Number(b.dataset.adFatture)].filtroFatture; parteFatture = 'elenco';
       Object.assign(filtriF, { direzione: '', stato: '', anno: '', testo: '' }, f); fatturaAperta = null;
     }));
     $$('[data-fatto]').forEach((b) => (b.onclick = () => { fattoAnnullabile = S.segnaFatto(stato, elenco[Number(b.dataset.fatto)]); salva(); disegna(); }));
@@ -994,6 +994,7 @@
   // il filtro su una voce comprende le sue sottovoci; "=" davanti vuol dire solo la voce, senza sottovoci
   const nelFiltro = (q) => (filtri.voce[0] === '=' ? q.voceId === filtri.voce.slice(1) : q.voceId === filtri.voce || (!!q.voceId && C.madreDi(stato, q.voceId) === filtri.voce));
   function movimentiFiltrati() {
+    if (filtri.doppioni) { const coppie = C.doppioniPresenti(stato); if (coppie.length) return coppie.flat(); filtri.doppioni = false; }
     const t = C.norm(filtri.testo), docs = F.fatturaDelMovimento(stato);
     return stato.movimenti.filter((m) => {
       const d = C.dataContabile(m);
@@ -1018,7 +1019,8 @@
     const madre = suVoce ? filtri.voce.replace('=', '') : '', sue = madre ? C.sottovoci(stato, madre) : [];
     const blocco = C.gruppoDaElenco(elenco, filtri.testo, filtri.conto, sue.length ? madre : null);
     const nb = blocco.movimenti.length;
-    const perMov = F.fatturaDelMovimento(stato);
+    const perMov = F.fatturaDelMovimento(stato), coppie = C.doppioniPresenti(stato), gemello = new Map(coppie.flatMap(([a, b]) => [[a.id, b], [b.id, a]]));
+    const etichettaDoc = (m) => { const d = perMov.get(m.id), tutti = F.condiviso(d, m.id) ? F.documentiDi(stato, m.id) : [d]; return `${d.mese ? '' : tutti.length > 1 ? 'fatture ' : d.notula ? 'notula ' : 'fattura '}${tutti.map((x) => esc(x.numero)).join(', ')} di ${esc(d.controparte)}`; };
     // scelta di più movimenti da attribuire a un progetto: vale solo per quelli che si vedono
     const mostrati = elenco.slice(0, MAX), sceglibili = stato.usaProgetti ? mostrati.filter((m) => P.attribuibile(stato, m, perMov.get(m.id))) : [];
     movScelti = new Set(sceglibili.filter((m) => movScelti.has(m.id)).map((m) => m.id));
@@ -1033,6 +1035,7 @@
           <input type="search" id="fTesto" aria-label="Cerca nella descrizione" placeholder="Cerca nella descrizione" value="${esc(filtri.testo)}">
           <span class="tenue piccolo">${elenco.length} movimenti, ${suVoce ? 'totale della voce' : 'somma'} ${euro(somma)} €</span>
         </div>
+        ${coppie.length ? `<div class="barra-attenzione" id="doppioni"><span>${filtri.doppioni ? `<b>${coppie.length === 1 ? 'Una coppia di movimenti si somiglia' : `${coppie.length} coppie di movimenti si somigliano`}</b>: stesso conto e importo, date vicine. Togli quello in più, oppure segna che sono due movimenti veri.` : `<b>${coppie.length === 1 ? 'C\'è un possibile doppione.' : `Ci sono ${coppie.length} possibili doppioni.`}</b> La banca può aver cambiato il testo o la data di un movimento che avevi già importato.`}</span><button class="pulsante piccolo" id="vediDoppioni">${filtri.doppioni ? 'Torna a tutti i movimenti' : 'Controlla'}</button></div>` : ''}
         ${bannerAnnulla()}
         ${sceglibili.length ? `<div class="modulo" id="sceltaProgetto" style="margin-bottom:12px"><label><input type="checkbox" id="mpTutti" ${movScelti.size === sceglibili.length ? 'checked' : ''}> ${movScelti.size ? `<b>${movScelti.size === 1 ? '1 movimento scelto' : movScelti.size + ' movimenti scelti'}</b>` : 'Scegli tutti, per attribuirli a un progetto'}</label>
           ${movScelti.size ? `<select id="mpProgetto" aria-label="Progetto per i movimenti scelti"><option value="">— scegli il progetto —</option>${opzioniProgetti('')}<option value="__nessuno">Togli il progetto</option></select><button class="pulsante primario piccolo" id="mpOk">Attribuisci</button>` : ''}</div>` : ''}
@@ -1046,10 +1049,11 @@
             <tr data-id="${m.id}">
               <td>${puoScegliere.has(m.id) ? `<input type="checkbox" class="mpScegli" aria-label="Scegli ${esc(m.descrizione)}, ${euro(m.importo)} €" ${movScelti.has(m.id) ? 'checked' : ''}> ` : ''}${dataIt(C.dataContabile(m))}${m.dataCassa ? `<div class="tenue piccolo" title="Data della spesa; conta alla data di addebito">spesa ${dataIt(m.data)}</div>` : ''}</td>
               <td class="piccolo">${esc((conti.get(m.contoId) || {}).nome)}</td>
-              <td class="desc" title="${esc(m.descrizione)}">${esc(m.descrizione)}${perMov.has(m.id) ? `<div class="tenue piccolo">📄 ${perMov.get(m.id).mese ? '' : 'fattura '}${esc(perMov.get(m.id).numero)} di ${esc(perMov.get(m.id).controparte)}</div>` : ''}</td>
+              <td class="desc" title="${esc(m.descrizione)}">${esc(m.descrizione)}${perMov.has(m.id) ? `<div class="tenue piccolo">📄 ${etichettaDoc(m)}</div>` : ''}</td>
               <td class="num ${m.importo >= 0 ? 'pos' : 'neg'}">${euro(m.importo)}</td>
               <td>${m.parti ? voceDivisa(m) : `<select class="sVoce ${m.voceId ? '' : 'da-fare'}" aria-label="Voce per ${esc(m.descrizione)}, ${euro(m.importo)} €">${opzioniVoci(m.voceId, null, segnoDi(m.importo))}</select>
-                <div class="origine">${m.origine ? `${{ regola: 'da regola', fattura: 'dal documento abbinato' }[m.origine] || 'scelta a mano'} · ` : ''}<button class="come-link" data-dividi="${m.id}" aria-label="Dividi ${esc(m.descrizione)}">Dividi</button></div>${stato.usaProgetti ? menuProgetto(m, perMov.get(m.id)) : ''}`}</td>
+                <div class="origine">${m.origine ? `${{ regola: 'da regola', fattura: 'dal documento abbinato' }[m.origine] || 'scelta a mano'} · ` : ''}<button class="come-link" data-dividi="${m.id}" aria-label="Dividi ${esc(m.descrizione)}">Dividi</button></div>${stato.usaProgetti ? menuProgetto(m, perMov.get(m.id)) : ''}`}
+                <div class="origine"><button class="come-link" data-togli-mov="${m.id}" aria-label="Togli ${esc(m.descrizione)}, ${euro(m.importo)} €">Togli il movimento</button>${filtri.doppioni && gemello.has(m.id) ? ` · <button class="come-link" data-non-doppione="${m.id}" aria-label="${esc(m.descrizione)} non è un doppione">Non è un doppione</button>` : ''}</div></td>
             </tr>${rigaDivisione(m, 5)}`).join('')}
           </tbody></table></div>
         ${elenco.length > MAX ? `<p class="tenue">Mostro i primi ${MAX}: usa i filtri per restringere.</p>` : ''}
@@ -1060,6 +1064,14 @@
     $('#fVoce').onchange = (e) => { filtri.voce = e.target.value; disegna(); };
     $('#fTesto').oninput = (e) => { filtri.testo = e.target.value; clearTimeout(disegnaMovimenti.t); disegnaMovimenti.t = setTimeout(() => { disegna(); const i = $('#fTesto'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 300); };
     collegaAnnulla(); collegaSceltaProgetto(perMov);
+    if ($('#vediDoppioni')) $('#vediDoppioni').onclick = () => { filtri.doppioni = !filtri.doppioni; disegna(); if ($('#vediDoppioni')) $('#vediDoppioni').focus(); };
+    $$('[data-non-doppione]').forEach((b) => (b.onclick = () => { const m = stato.movimenti.find((x) => x.id === b.dataset.nonDoppione); C.nonDoppioni(m, gemello.get(m.id)); salva(); disegna(); }));
+    $$('[data-togli-mov]').forEach((b) => (b.onclick = () => {
+      const m = stato.movimenti.find((x) => x.id === b.dataset.togliMov), docs = F.documentiDi(stato, m.id);
+      if (!confirm(`Tolgo "${m.descrizione}" di ${euro(m.importo)} € del ${dataIt(m.data)}?\n\nIl saldo del conto cambia di ${euro(-m.importo)} €.${docs.length ? ` ${docs.length === 1 ? 'Il documento abbinato torna' : 'I documenti abbinati tornano'} da saldare: ${docs.map((d) => `${d.numero} di ${d.controparte}`).join(', ')}.` : ''}\n\nSe ricarichi lo stesso file, questo movimento non rientra.`)) return;
+      docs.forEach((d) => F.separa(stato, d, m.id)); C.togliMovimento(stato, m.id); pulisciAbbinamenti();
+      annullabile = null; proposta = null; divisione = null; salva(); disegna(); avviso('Movimento tolto.');
+    }));
     if ($('#bOk')) $('#bOk').onclick = () => {
       const voceId = $('#bVoce').value;
       if (!voceId) return errore(sue.length ? 'Scegli prima la sottovoce.' : 'Scegli prima la voce.', $('#bVoce'));
@@ -1144,13 +1156,13 @@
     const progetti = stato.usaProgetti ? P.quote(m, F.fatturaDelMovimento(stato).get(m.id)) : [];
     const voci = new Map(stato.voci.map((v) => [v.id, v])), segno = m.importo < 0 ? -1 : 1;
     return `<ul class="parti">${m.parti.map((p, i) => { const v = voci.get(p.voceId) || { codice: '', nome: '?' }, pr = progetti[i] && P.trova(stato, progetti[i].progettoId); return `<li><span title="${esc(p.nota)}">${esc(C.nomeVoce(stato, v))}${p.nota ? ` <span class="tenue">(${esc(p.nota)})</span>` : ''}${pr ? ` <span class="etichetta-tipo">${esc(pr.nome)}</span>` : ''}</span><span class="num">${euro(p.importo * segno)}</span></li>`; }).join('')}</ul>
-      <div class="origine"><button class="come-link" data-dividi="${m.id}">Modifica la divisione</button> · <button class="come-link" data-unisci="${m.id}">Rimetti su una voce sola</button></div>`;
+      <div class="origine"><button class="come-link" data-dividi="${m.id}">Modifica la divisione</button>${m.origine === 'fattura' ? ' · dalle fatture abbinate' : ` · <button class="come-link" data-unisci="${m.id}">Rimetti su una voce sola</button>`}</div>`;
   }
   function collegaDivisione() {
     $$('[data-dividi]').forEach((b) => (b.onclick = () => apriDivisione(b.dataset.dividi)));
     $$('[data-unisci]').forEach((b) => (b.onclick = () => {
       const m = stato.movimenti.find((x) => x.id === b.dataset.unisci), doc = F.fatturaDelMovimento(stato).get(m.id);
-      C.unisci(stato, m); if (doc && doc.voceId) { m.voceId = doc.voceId; m.origine = 'fattura'; }
+      C.unisci(stato, m); if (F.condiviso(doc, m.id)) F.allinea(stato, m); else if (doc && doc.voceId) { m.voceId = doc.voceId; m.origine = 'fattura'; }
       divisione = null; annullabile = null; salva(); disegna();
     }));
     if (!divisione || !$('#divisione')) return;
@@ -1259,7 +1271,12 @@
     const ruolo = (i) => i === mappa.data ? 'data' : i === mappa.dataCassa ? 'dataCassa' : i === mappa.importo ? 'importo' : i === mappa.entrate ? 'entrate' : i === mappa.uscite ? 'uscite' : mappa.descrizione.includes(i) ? 'descrizione' : '';
     const RUOLI = [['', 'non usare'], ['data', 'Data'], ['descrizione', 'Descrizione'], ['importo', 'Importo (+/-)'], ['entrate', 'Entrate'], ['uscite', 'Uscite'], ['dataCassa', 'Data di addebito']];
     const { movimenti, scartate, promemoria } = C.costruisciMovimenti(rows, h, mappa);
-    const { daAggiungere, doppioni } = C.separaDoppioni(stato.movimenti, conto.id, movimenti);
+    // movimenti tolti a mano in passato, e quelli che forse ci sono già con un altro testo: chi importa può cambiare la scelta
+    const tolti = C.giaTolti(stato, conto.id, movimenti), sospetti = C.sospettiDoppioni(stato, conto.id, movimenti);
+    const firma = (m) => [m.data, m.importo, m.descrizione].join('|'), scelte = (importazione.scelte = importazione.scelte || {});
+    const entra = (x) => (scelte[firma(x.nuovo)] == null ? !x.simile : scelte[firma(x.nuovo)]);
+    const lasciati = new Set([...sospetti.filter((x) => !entra(x)).map((x) => x.nuovo), ...(importazione.riprendi ? [] : tolti)]), scelti = movimenti.filter((m) => !lasciati.has(m));
+    const { daAggiungere, doppioni } = C.separaDoppioni(stato.movimenti, conto.id, scelti);
     const tot = daAggiungere.reduce((s, m) => s + m.importo, 0);
     const contiPayPal = stato.conti.filter((c) => c.tipo === 'pagamenti');
     const contoSbagliato = C.sembraPayPal(intest) && conto.tipo !== 'pagamenti';
@@ -1277,12 +1294,15 @@
         <h2>Risultato</h2>
         ${okMappa ? `<p><b>${daAggiungere.length}</b> movimenti nuovi${daAggiungere.length ? ` (somma ${euro(tot)} €), dal ${dataIt(daAggiungere.reduce((a, m) => (!a || m.data < a ? m.data : a), ''))} al ${dataIt(daAggiungere.reduce((a, m) => (m.data > a ? m.data : a), ''))}` : ''}.
           ${doppioni.length ? `<br>${doppioni.length} sono già presenti e verranno saltati.` : ''}
+          ${tolti.length ? `<br><label><input type="checkbox" id="aRiprendi" ${importazione.riprendi ? 'checked' : ''}> Riprendi anche ${tolti.length === 1 ? 'il movimento che avevi tolto' : `i ${tolti.length} movimenti che avevi tolto`}</label>` : ''}
           ${promemoria.length ? `<br><span class="tenue">${promemoria.length} righe "Promemoria" di PayPal verranno ignorate: non spostano soldi.</span>` : ''}
           ${scartate.length ? `<br><span class="tenue">${scartate.length} righe senza data o importo verranno ignorate (intestazioni, totali, righe vuote).</span>` : ''}</p>`
         : '<p class="ko">Indica almeno la colonna della data e quella dell\'importo.</p>'}
         ${okMappa && conto.tipo === 'carta' ? `<div class="aiuto" id="aSegni" style="margin:0 0 12px"><label><input type="checkbox" id="aInverti" ${mappa.inverti ? 'checked' : ''}> <b>Inverti i segni</b></label>
           <div class="piccolo">${mappa.inverti ? 'Questo file scrive le spese in positivo: con la spunta l\'app le registra come uscite e i rimborsi come entrate.' : dubbiSegni ? '<b>Attenzione:</b> gli importi sono quasi tutti positivi, quindi le spese della carta diventerebbero entrate. Metti la spunta.' : 'Serve se il file scrive le spese in positivo.'}
           ${daAggiungere.length ? `Esempio: ${esc(daAggiungere[0].descrizione)}, <b class="${daAggiungere[0].importo < 0 ? 'neg' : 'pos'}">${euro(daAggiungere[0].importo)} €</b>, sarà ${daAggiungere[0].importo < 0 ? 'una spesa' : 'un\'entrata'}.` : ''}</div></div>` : ''}
+        ${sospetti.length ? `<div class="barra-attenzione" id="aSospetti" style="display:block"><b>${sospetti.length === 1 ? 'Un movimento forse c\'è già' : `${sospetti.length} movimenti forse ci sono già`}</b>, con un testo o una data un po' diversi. Metti la spunta solo su quelli da importare.
+          <div class="tabella-scorre"><table><thead><tr><th>Importa</th><th>Nel file</th><th>Già nell'app</th><th class="num">Importo €</th></tr></thead><tbody>${sospetti.map((x, i) => `<tr><td><input type="checkbox" data-sospetto="${i}" aria-label="Importa ${esc(x.nuovo.descrizione)}, ${euro(x.nuovo.importo)} €" ${entra(x) ? 'checked' : ''}></td><td class="piccolo">${dataIt(x.nuovo.data)} ${esc(x.nuovo.descrizione)}</td><td class="piccolo">${dataIt(x.presente.data)} ${esc(x.presente.descrizione)}</td><td class="num">${euro(x.nuovo.importo)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
         ${opposti ? `<div class="barra-attenzione" id="aOpposti"><span><b>${opposti === 1 ? '1 movimento c\'è' : `${opposti} movimenti ci sono`} già con il segno opposto.</b> Se importi adesso li conti due volte. Annulla e premi prima "Inverti i segni" accanto all'importazione di allora.</span></div>` : ''}
         <div class="modulo"><button class="pulsante primario" id="aConferma" ${okMappa && daAggiungere.length ? '' : 'disabled'}>Importa</button><button class="pulsante" id="aAnnulla">Annulla</button></div>
       </div>`;
@@ -1296,11 +1316,14 @@
       disegna();
     }));
     if ($('#aInverti')) $('#aInverti').onchange = (e) => { mappa.inverti = e.target.checked; disegna(); $('#aInverti').focus(); };
+    $$('[data-sospetto]').forEach((c) => (c.onchange = () => { scelte[firma(sospetti[Number(c.dataset.sospetto)].nuovo)] = c.checked; disegna(); $(`[data-sospetto="${c.dataset.sospetto}"]`).focus(); }));
+    if ($('#aRiprendi')) $('#aRiprendi').onchange = (e) => { importazione.riprendi = e.target.checked; disegna(); $('#aRiprendi').focus(); };
     $('#aAnnulla').onclick = () => { importazione = null; disegna(); };
     $('#aConferma').onclick = () => {
       if (opposti && !confirm(`${opposti === 1 ? '1 movimento è' : `${opposti} movimenti sono`} già nell'app con il segno opposto: importandoli li conti due volte.\n\nImporto lo stesso?`)) return;
       conto.mappatura = { intestazioni: intest.join('|'), mappa: JSON.parse(JSON.stringify(mappa)) };
-      const esito = C.importa(stato, conto.id, movimenti, file);
+      if (importazione.riprendi) C.dimenticaTolti(stato, conto.id, tolti);
+      const esito = C.importa(stato, conto.id, scelti, file);
       if (esito.aggiunti) { stato.importatoDopoBackup = true; stato.backupRimandato = null; }
       const abbinate = esito.aggiunti ? F.abbinaAutomatico(stato, { soloNome: true }) : 0;
       importazione = null; salva();
@@ -1485,12 +1508,20 @@
   }
 
   // ---------- voci e regole ----------
+  const PARTI_VOCI = [['regole', 'Regole'], ['voci', 'Voci'], ['progetti', 'Progetti']];
+  let parteVoci = 'regole';
+  // le tre parti restano nella pagina e se ne vede una: passando da una all'altra non si perde quello che si sta scrivendo
+  function mostraParteVoci() {
+    $$('[data-parte-voci]').forEach((b) => { const si = b.dataset.parteVoci === parteVoci; b.classList.toggle('attiva', si); if (si) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+    PARTI_VOCI.forEach(([id]) => { $(`#parte-${id}`).hidden = id !== parteVoci; });
+  }
   function disegnaVoci() {
     const uso = new Map(); stato.movimenti.forEach((m) => C.quote(m).forEach((q) => q.voceId && uso.set(q.voceId, (uso.get(q.voceId) || 0) + 1)));
     const usoTot = (v) => [v, ...C.sottovoci(stato, v.id)].reduce((n, x) => n + (uso.get(x.id) || 0), 0);
     const conBilancio = stato.voci.some((v) => v.cc);
     $('#contenuto').innerHTML = `
-      <div class="pannello">
+      <nav class="menu-parti" aria-label="Parti di Voci e regole">${PARTI_VOCI.map(([id, nome]) => `<button data-parte-voci="${id}">${nome}</button>`).join('')}</nav>
+      <div class="pannello" id="parte-regole">
         <h2>Regole di classificazione</h2>
         <p class="tenue">Quando la descrizione di un movimento contiene il testo indicato, il movimento va nella voce scelta. Separa più testi con <b>|</b> (es. <i>stripe|gocardless</i>). Le tue regole vengono prima di quelle già incluse, e le più specifiche prima delle altre. Le scelte fatte a mano non vengono mai cambiate.</p>
         <table><thead><tr><th>Se la descrizione contiene</th><th>Conto</th><th>Segno</th><th>Va in</th><th></th></tr></thead><tbody>
@@ -1503,7 +1534,7 @@
         </tbody></table>
         <div class="modulo" style="margin-top:12px"><button class="pulsante" id="rRiapplica">Riapplica le regole a tutti i movimenti</button><span class="tenue piccolo">utile dopo aver cambiato una regola; non tocca le scelte fatte a mano</span></div>
       </div>
-      <div class="pannello">
+      <div class="pannello" id="parte-voci">
         <h2>Voci</h2>
         <p class="tenue">Le sottovoci servono a vedere il dettaglio di una voce, per esempio i tipi di ricavo. Sono facoltative e il totale della voce le comprende.${conBilancio ? ' La colonna Bilancio indica la riga del conto economico (articolo 2425 del codice civile): è un\'indicazione per il commercialista, che può correggerla.' : ''}</p>
         ${!stato.sottovociPronte && C.modelloDi(stato) ? '<p><button class="pulsante" id="svPronte">Aggiungi le sottovoci pronte</button> <span class="tenue piccolo">Le classificazioni già fatte non cambiano. Poi puoi rinominarle o toglierle.</span></p>' : ''}
@@ -1517,9 +1548,11 @@
             <td><input type="text" id="nvGruppo" aria-label="Gruppo della nuova voce" placeholder="gruppo" size="18"></td>${conBilancio ? '<td></td>' : ''}<td></td><td><button class="pulsante primario piccolo" id="nvAggiungi">Aggiungi</button></td></tr>
         </tbody></table>
       </div>
-      <div class="pannello"><h2>Progetti</h2>
+      <div class="pannello" id="parte-progetti"><h2>Progetti</h2>
         <p class="tenue">Se lavori per progetti, o ricevi contributi per realizzarli, l'app può dirti quanto costa e quanto rende ciascuno.</p>
         <button class="pulsante" id="prAttiva">${stato.usaProgetti ? 'Nascondi i progetti' : 'Attiva i progetti'}</button>${stato.usaProgetti ? ' <span class="tenue piccolo">Progetti e attribuzioni restano salvati.</span>' : ''}</div>`;
+    $$('[data-parte-voci]').forEach((b) => (b.onclick = () => { parteVoci = b.dataset.parteVoci; mostraParteVoci(); }));
+    mostraParteVoci();
     $('#prAttiva').onclick = () => { stato.usaProgetti = !stato.usaProgetti; filtri.progetto = ''; if (stato.usaProgetti) scheda = 'progetti'; salva(); disegna(); if (stato.usaProgetti) window.scrollTo(0, 0); };
     $('#rAggiungi').onclick = () => {
       const testo = $('#rTesto').value.trim(), voceId = $('#rVoce').value;
@@ -1563,7 +1596,12 @@
   }
 
   // ---------- fatture ----------
-  const F = window.Fatture;
+  const F = window.Fatture, R = window.Ritenute;
+  let parteFatture = 'elenco'; // oppure 'ritenute'
+  const I = window.Iva;
+  let fattScelte = new Set(); // fatture da pagare o incassare con un movimento solo
+  let periodoIva = null; // periodo con i dettagli aperti nel conto dell'IVA
+  let meseRitenute = null; // mese con i pagamenti aperti nel conto delle ritenute
   const filtriF = { direzione: '', stato: '', anno: null, testo: '' };
   let fatturaAperta = null; // id della fattura con i dettagli aperti
   let altriMovimenti = ''; // testo cercato tra tutti i movimenti, per gli abbinamenti fuori dai suggerimenti
@@ -1578,13 +1616,16 @@
   const oggiISO = () => S.dataLocale();
   // una fattura ricevuta è un costo, una emessa un ricavo; le note di credito restano libere
   const tipoVoce = (f) => (F.NOTE_CREDITO.includes(f.tipoDoc) ? null : f.direzione === 'ricevuta' ? 'uscita' : 'entrata');
-  const nomeTipo = (f) => (F.NOTE_CREDITO.includes(f.tipoDoc) ? 'Nota di credito ' : '') + (f.direzione === 'ricevuta' ? 'ricevuta' : 'emessa');
+  const nomeTipo = (f) => f.notula ? (R.categoriaDi(f) === 'autore' ? 'Notula, diritto d\'autore' : 'Notula') : (F.NOTE_CREDITO.includes(f.tipoDoc) ? 'Nota di credito ' : '') + (f.direzione === 'ricevuta' ? 'ricevuta' : 'emessa');
   function fattureFiltrate() {
     const t = C.norm(filtriF.testo), oggi = oggiISO();
     return (stato.fatture || []).filter((f) => {
-      if (filtriF.direzione && f.direzione !== filtriF.direzione) return false;
+      if (filtriF.direzione === 'notula' ? !f.notula : filtriF.direzione && f.direzione !== filtriF.direzione) return false;
       const p = F.statoPagamento(stato, f, oggi);
-      if (filtriF.stato === 'aperte' && p.stato === 'saldata') return false;
+      const daCollegare = F.eNota(f) && !p.storna && p.stato !== 'saldata';
+      if (filtriF.stato === 'aperte' && (p.stato === 'saldata' || daCollegare)) return false;
+      if (filtriF.stato === 'note' && !daCollegare) return false;
+      if (filtriF.stato === 'differenze' && !F.haSbilancio(p)) return false;
       if (filtriF.stato === 'scadute' && !p.scaduta) return false;
       if (filtriF.stato === 'saldate' && p.stato !== 'saldata') return false;
       // le fatture ancora da saldare compaiono in ogni anno successivo, finché non sono saldate
@@ -1595,13 +1636,18 @@
   }
   function disegnaFatture() {
     stato.fatture = stato.fatture || [];
+    if (parteFatture === 'ritenute') return disegnaRitenute();
+    if (parteFatture === 'iva') return disegnaIva();
     F.aggiornaVoci(stato); // archivi di prima: le fatture già abbinate prendono la voce del movimento
     if (filtriF.anno === null) filtriF.anno = anno;
-    const oggi = oggiISO(), r = F.riepilogo(stato, oggi), elenco = fattureFiltrate();
+    const oggi = oggiISO(), r = F.riepilogo(stato, oggi), elenco = fattureFiltrate(), sbil = F.sbilanci(stato);
+    const noteSole = stato.fatture.filter((f) => F.eNota(f) && !f.stornaId && F.statoPagamento(stato, f).stato !== 'saldata').length;
+    fattScelte = new Set(elenco.filter((f) => fattScelte.has(f.id) && F.statoPagamento(stato, f).stato !== 'saldata').map((f) => f.id));
     const anni = [...new Set(stato.fatture.map((f) => f.data.slice(0, 4)).filter(Boolean).concat(anno))].sort().reverse();
     const conti = new Map(stato.conti.map((c) => [c.id, c.nome]));
     const nostraId = stato.azienda.piva || stato.azienda.cf || '';
     $('#contenuto').innerHTML = `
+      ${menuFatture()}
       <div class="griglia g4" style="margin-bottom:18px">
         <div class="indicatore"><div class="etichetta">Da pagare</div><div class="valore neg">${euro(r.ricevuta.residuo)} €</div><div class="nota">${r.ricevuta.aperte} fatture ricevute</div></div>
         <div class="indicatore"><div class="etichetta">Da pagare, scadute</div><div class="valore ${r.ricevuta.scadute ? 'neg' : ''}">${euro(r.ricevuta.residuoScaduto)} €</div><div class="nota">${r.ricevuta.scadute} fatture</div></div>
@@ -1609,9 +1655,10 @@
         <div class="indicatore"><div class="etichetta">Da incassare, scadute</div><div class="valore ${r.emessa.scadute ? 'neg' : ''}">${euro(r.emessa.residuoScaduto)} €</div><div class="nota">${r.emessa.scadute} fatture</div></div>
       </div>
       <div class="pannello">
-        <div class="testa-adempimenti"><h2>Fatture</h2>
+        <div class="testa-adempimenti"><h2>Fatture e notule</h2>
           <div class="modulo"><label class="pulsante primario">Carica XML<input type="file" id="fXml" accept=".xml,.p7m,.zip" multiple class="file-nascosto"></label>
             <button class="pulsante" id="fNuova">Aggiungi a mano</button>
+            <button class="pulsante" id="fNotula">Aggiungi una notula</button>
             ${modAI() ? (modAI().configurato() ? `<label class="pulsante">Leggi PDF con l'AI<input type="file" id="fPdfAI" accept=".pdf" multiple class="file-nascosto"></label>` : `<button class="pulsante" id="fPdfAIImposta">Leggi PDF con l'AI</button>`) : ''}
             <button class="pulsante" id="fAuto" title="Abbina solo i casi sicuri: stesso importo e nome della controparte nel movimento, oppure un solo movimento possibile">Abbina in automatico</button></div></div>
         <p class="tenue piccolo">Carica gli XML delle fatture elettroniche, anche firmati (.p7m) o in uno zip scaricato dal cassetto fiscale. Le fatture in PDF si registrano a mano${modAI() ? ` oppure si fanno leggere all'AI (<a href="#" id="fAIImp">${modAI().impostazioni().fornita ? 'come funziona' : 'impostazioni'}</a>)` : ''}.</p>
@@ -1622,14 +1669,17 @@
           ${nostraId ? '' : `<label class="campo" for="fDir">Senza partita IVA, le fatture caricate sono<select id="fDir"><option value="ricevuta">ricevute</option><option value="emessa">emesse</option></select></label>`}
         </div>
         ${ultimaImportFatture ? `<div class="aiuto" style="margin:0 0 12px">${ultimaImportFatture.testo} ${ultimaImportFatture.aggiunte ? '<button class="pulsante piccolo" id="fAnnullaImp">Annulla il caricamento</button>' : ''}</div>` : ''}
-        ${moduloFattura ? moduloNuovaFattura() : ''}
+        ${moduloFattura ? (moduloFattura.notula ? moduloNotula() : moduloNuovaFattura()) : ''}
         <div class="riga-filtri">
-          <select id="ffDir" aria-label="Filtra tra ricevute ed emesse"><option value="">Ricevute ed emesse</option><option value="ricevuta" ${filtriF.direzione === 'ricevuta' ? 'selected' : ''}>Solo ricevute</option><option value="emessa" ${filtriF.direzione === 'emessa' ? 'selected' : ''}>Solo emesse</option></select>
-          <select id="ffStato" aria-label="Filtra per pagamento">${[['', 'Tutte'], ['aperte', 'Da saldare'], ['scadute', 'Scadute'], ['saldate', 'Saldate']].map(([v, n]) => `<option value="${v}" ${filtriF.stato === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
+          <select id="ffDir" aria-label="Filtra tra ricevute ed emesse"><option value="">Ricevute ed emesse</option><option value="ricevuta" ${filtriF.direzione === 'ricevuta' ? 'selected' : ''}>Solo ricevute</option><option value="emessa" ${filtriF.direzione === 'emessa' ? 'selected' : ''}>Solo emesse</option><option value="notula" ${filtriF.direzione === 'notula' ? 'selected' : ''}>Solo notule</option></select>
+          <select id="ffStato" aria-label="Filtra per pagamento">${[['', 'Tutte'], ['aperte', 'Da saldare'], ['scadute', 'Scadute'], ['saldate', 'Saldate'], ['differenze', 'Con differenze'], ['note', 'Note di credito da collegare']].map(([v, n]) => `<option value="${v}" ${filtriF.stato === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
           <select id="ffAnno" aria-label="Filtra per anno"><option value="">Tutti gli anni</option>${anni.map((a) => `<option ${a === filtriF.anno ? 'selected' : ''}>${a}</option>`).join('')}</select>
           <input type="search" id="ffTesto" aria-label="Cerca controparte, numero o file" placeholder="Cerca controparte, numero, file" value="${esc(filtriF.testo)}">
           <span class="tenue piccolo">${elenco.length} fatture${filtriF.anno ? ', con quelle degli anni prima ancora da saldare' : ''}</span>
         </div>
+        ${sbil.quante && filtriF.stato !== 'differenze' ? `<div class="barra-attenzione" id="sbilanci"><span><b>${sbil.quante === 1 ? 'Una fattura ha un pagamento che non torna' : `${sbil.quante} fatture hanno pagamenti che non tornano`}</b>: ${[sbil.meno && `${euro(sbil.meno)} € in meno`, sbil.piu && `${euro(sbil.piu)} € in più`].filter(Boolean).join(', ')}.</span><button class="pulsante piccolo" data-stato-fatture="differenze">Vedi</button></div>` : ''}
+        ${noteSole && filtriF.stato !== 'note' ? `<div class="barra-attenzione" id="noteSole"><span><b>${noteSole === 1 ? 'Una nota di credito è' : `${noteSole} note di credito sono`} da collegare</b> alla fattura che ${noteSole === 1 ? 'storna' : 'stornano'}.</span><button class="pulsante piccolo" data-stato-fatture="note">Vedi</button></div>` : ''}
+        ${barraInsieme()}
         ${elenco.length ? `<div class="tabella-scorre"><table class="fatture">
           <thead><tr><th>Data</th><th>Tipo</th><th>Numero</th><th>Controparte</th><th class="num">Totale €</th><th class="num">Resta €</th><th>Scadenza</th><th>Stato</th><th>Voce</th><th></th></tr></thead>
           <tbody>${elenco.map((f) => rigaFattura(f, oggi, conti)).join('')}</tbody></table></div>`
@@ -1639,48 +1689,101 @@
   }
   function rigaFattura(f, oggi, conti) {
     const p = F.statoPagamento(stato, f, oggi), [nomeStato, classe] = STATI_F[p.stato];
-    const aperta = fatturaAperta === f.id;
+    const aperta = fatturaAperta === f.id, sola = F.eNota(f) && !p.storna && p.stato !== 'saldata', tutta = p.storno && p.storno >= f.daPagare - 0.005 && !p.saldato;
+    const badge = p.storna ? ['storno', 'saldata'] : sola ? ['da collegare', 'avvicina'] : p.inPiu ? [p.storno ? 'da rimborsare' : 'pagata in più', 'vicino'] : tutta ? ['stornata', 'saldata'] : p.scaduta ? ['scaduta', 'scaduto'] : [nomeStato, classe];
     return `<tr data-fattura="${f.id}" class="${aperta ? 'aperta' : ''}">
-      <td>${dataIt(f.data)}</td>
+      <td>${p.stato === 'saldata' ? '' : `<input type="checkbox" class="fScegli" aria-label="Scegli ${f.notula ? 'la notula' : 'la fattura'} ${esc(f.numero)} di ${esc(f.controparte)}" ${fattScelte.has(f.id) ? 'checked' : ''}> `}${dataIt(f.data)}</td>
       <td><span class="etichetta-tipo ${f.direzione === 'ricevuta' ? 'uscita' : 'entrata'}">${nomeTipo(f)}</span></td>
       <td>${esc(f.numero)}</td>
       <td class="desc" title="${esc(f.controparte)}">${esc(f.controparte)}${f.file ? `<div class="tenue piccolo">📄 ${esc(f.file)}</div>` : ''}</td>
       <td class="num">${euro(f.totale)}</td>
-      <td class="num">${p.stato === 'saldata' ? '' : euro(p.residuo)}</td>
+      <td class="num">${p.inPiu ? `${euro(-p.inPiu)}` : p.stato === 'saldata' ? '' : euro(p.residuo)}</td>
       <td>${dataIt(f.scadenza)}</td>
-      <td><span class="scadenza ${p.scaduta ? 'scaduto' : classe}">${p.scaduta ? 'scaduta' : nomeStato}</span>${p.stato === 'saldata' && p.data ? `<div class="tenue piccolo">il ${dataIt(p.data)}</div>` : ''}</td>
-      <td><select class="fVoce ${f.voceId ? '' : 'da-fare'}" aria-label="Voce della fattura ${esc(f.numero)}">${opzioniVoci(f.voceId, tipoVoce(f))}</select>${stato.usaProgetti ? `<select class="fProgettoRiga sProgetto" aria-label="Progetto della fattura ${esc(f.numero)}"><option value="">— nessun progetto —</option>${opzioniProgetti(f.progettoId)}</select>` : ''}</td>
-      <td><button class="pulsante piccolo" data-apri-fattura="${f.id}" aria-expanded="${aperta}">${aperta ? 'Chiudi' : p.stato === 'saldata' ? 'Dettagli' : 'Abbina'}</button></td></tr>
+      <td><span class="scadenza ${badge[1]}">${badge[0]}</span>${p.storna ? `<div class="tenue piccolo">fattura ${esc(p.storna.numero)}</div>` : p.storno && !tutta ? `<div class="tenue piccolo">stornata in parte: ${euro(p.storno)} €</div>` : ''}${p.accettata ? `<div class="tenue piccolo">differenza accettata: ${euro(Math.abs(p.accettata))} €</div>` : ''}${p.stato === 'saldata' && p.data ? `<div class="tenue piccolo">il ${dataIt(p.data)}</div>` : ''}</td>
+      <td><select class="fVoce ${f.voceId ? '' : 'da-fare'}" aria-label="Voce della ${f.notula ? 'notula di ' + esc(f.controparte) : 'fattura ' + esc(f.numero)}">${opzioniVoci(f.voceId, tipoVoce(f))}</select>${stato.usaProgetti ? `<select class="fProgettoRiga sProgetto" aria-label="Progetto della fattura ${esc(f.numero)}"><option value="">— nessun progetto —</option>${opzioniProgetti(f.progettoId)}</select>` : ''}</td>
+      <td><button class="pulsante piccolo" data-apri-fattura="${f.id}" aria-expanded="${aperta}">${aperta ? 'Chiudi' : p.stato === 'saldata' ? 'Dettagli' : sola ? 'Collega' : 'Abbina'}</button></td></tr>
       ${aperta ? `<tr class="dettaglio-fattura"><td colspan="10">${dettaglioFattura(f, p, conti)}</td></tr>` : ''}`;
   }
   function dettaglioFattura(f, p, conti) {
     const verbo = F.segnoAtteso(f) < 0 ? 'pagamento' : 'incasso';
-    const riga = (m, bottone) => `<li><span>${dataIt(C.dataContabile(m))}</span><span class="piccolo">${esc(conti.get(m.contoId) || '')}</span><span class="desc" title="${esc(m.descrizione)}">${esc(m.descrizione)}</span><span class="num ${m.importo >= 0 ? 'pos' : 'neg'}">${euro(m.importo)}</span>${bottone}</li>`;
-    const cand = p.stato === 'saldata' ? [] : F.candidati(stato, f);
+    const riga = (m, bottone, importo = m.importo, sotto = '') => `<li><span>${dataIt(C.dataContabile(m))}</span><span class="piccolo">${esc(conti.get(m.contoId) || '')}</span><span class="desc" title="${esc(m.descrizione)}">${esc(m.descrizione)}${sotto ? `<span class="tenue piccolo" style="display:block">${sotto}</span>` : ''}</span><span class="num ${importo >= 0 ? 'pos' : 'neg'}">${euro(importo)}</span>${bottone}</li>`;
+    const attendeRimborso = !!p.storna && !f.movimenti.length && F.statoPagamento(stato, p.storna).inPiu > 0;
+    const cand = p.stato === 'saldata' && !attendeRimborso ? [] : F.candidati(stato, f), quasi = p.stato === 'saldata' ? [] : F.quasiUguali(stato, f).slice(0, 5);
+    const scarto = (d) => (Math.abs(d) < 0.005 ? '' : d > 0 ? `${euro(d)} € in più` : `${euro(-d)} € in meno`);
+    const insieme = (m) => (F.condiviso(f, m.id) ? `parte di un movimento da ${euro(m.importo)} €${F.documentiDi(stato, m.id).length > 1 ? `, con ${F.documentiDi(stato, m.id).filter((x) => x !== f).map((x) => esc(x.numero || x.controparte)).join(', ')}` : ''}` : '');
     const t = C.norm(altriMovimenti);
     const altri = p.stato === 'saldata' || !t ? [] : F.candidati(stato, f, true).filter((c) => C.norm(c.m.descrizione).includes(t) && !cand.some((x) => x.m.id === c.m.id)).slice(0, 15);
     return `<div class="griglia g2">
-      <div><h3>Dati della fattura</h3>
+      <div><h3>Dati della ${f.notula ? 'notula' : 'fattura'}</h3>
         <table class="compatta"><tbody>
-          <tr><td>Imponibile</td><td class="num">${euro(f.imponibile)}</td></tr><tr><td>IVA</td><td class="num">${euro(f.iva)}</td></tr>
+          ${f.notula ? `<tr><td>Compenso</td><td class="num">${euro(R.compensoDi(f))}</td></tr>${f.bollo ? `<tr><td>Marca da bollo</td><td class="num">${euro(f.bollo)}</td></tr>` : ''}`
+            : `<tr><td>Imponibile</td><td class="num">${euro(f.imponibile)}</td></tr><tr><td>IVA</td><td class="num">${euro(f.iva)}</td></tr>`}
           <tr><td>Totale</td><td class="num">${euro(f.totale)}</td></tr>
           ${f.ritenuta ? `<tr><td>Ritenuta d'acconto</td><td class="num">${euro(-f.ritenuta)}</td></tr>` : ''}
-          <tr class="totale"><td>Da ${F.segnoAtteso(f) < 0 ? 'pagare' : 'incassare'}</td><td class="num">${euro(f.daPagare)}</td></tr>
+          ${p.note && p.note.length ? p.note.map((n) => `<tr><td>Nota di credito ${esc(n.numero)}</td><td class="num">${euro(-n.daPagare)}</td></tr>`).join('') : ''}
+          <tr class="totale"><td>Da ${F.segnoAtteso(f) < 0 ? 'pagare' : 'incassare'}</td><td class="num">${euro(C.round2(f.daPagare - (p.storno || 0)))}</td></tr>
+          ${p.saldato && !p.storna && (F.haSbilancio(p) || p.accettata || p.storno) ? `<tr><td>${F.segnoAtteso(f) < 0 ? 'Pagato' : 'Incassato'}${p.rimborsato ? ', tolti i rimborsi' : ''}</td><td class="num">${euro(p.saldato)}</td></tr>` : ''}
+          ${F.haSbilancio(p) ? `<tr class="totale"><td>${p.inPiu ? 'In più' : 'Manca'}</td><td class="num neg">${euro(p.inPiu || p.residuo)}</td></tr>` : ''}
         </tbody></table>
+        ${f.notula ? `<p class="tenue piccolo">${esc((R.TIPI[f.notula] || R.TIPI.occasionale).nome)}</p>` : ''}
         ${f.idFiscale ? `<p class="tenue piccolo">P. IVA / C.F. della controparte: ${esc(f.idFiscale)}</p>` : ''}
-        ${f.ritenuta ? `<p class="tenue piccolo">La ritenuta non passa dalla controparte: si versa con l'F24.</p>` : ''}
+        ${f.ritenuta ? `<p class="tenue piccolo">${f.direzione === 'emessa' ? 'La ritenuta la versa il cliente al posto tuo.' : 'La ritenuta non passa dalla controparte: si versa con l\'F24.'}</p>` : ''}
         ${f.file ? `<p class="piccolo">File: ${esc(f.file)}</p>` : ''}${f.nota ? `<p class="piccolo">${esc(f.nota)}</p>` : ''}
+        ${F.haSbilancio(p) ? `<div class="aiuto" id="fDifferenza" style="margin:8px 0"><b>${p.inPiu ? (p.storno ? `${euro(p.inPiu)} € da farti rimborsare o compensare.` : `${euro(p.inPiu)} € in più del dovuto.`) : `Mancano ${euro(p.residuo)} €.`}</b> ${p.inPiu && p.storno ? 'Quando arriva il rimborso, apri la nota di credito e abbinalo.' : p.inPiu ? 'Se il pagamento copre anche altre fatture, libera l\'avanzo e abbinalo a quelle.' : 'Abbina il prossimo pagamento quando arriva.'}
+          <div class="modulo" style="margin-top:6px">${p.inPiu && !p.storno ? '<button class="pulsante piccolo" id="fLibera">Libera l\'avanzo</button>' : ''}<button class="pulsante piccolo" id="fAccetta">Accetta la differenza</button></div></div>` : ''}
+        ${p.accettata ? '<p class="piccolo">Hai accettato la differenza. <button class="come-link" id="fRiapri">Annulla</button></p>' : ''}
+        ${datiIva(f)}
         <p class="tenue piccolo">${f.origine === 'xml' ? 'Letta dall\'XML.' : 'Registrata a mano.'}</p>
-        <div class="modulo"><button class="pulsante piccolo" data-modifica-fattura="${f.id}">Modifica</button><button class="pulsante piccolo pericolo" data-togli-fattura="${f.id}">Togli la fattura</button></div>
+        <div class="modulo"><button class="pulsante piccolo" data-modifica-fattura="${f.id}">Modifica</button><button class="pulsante piccolo pericolo" data-togli-fattura="${f.id}">Togli la ${f.notula ? 'notula' : 'fattura'}</button></div>
       </div>
-      <div><h3>${p.movimenti.length ? (p.stato === 'saldata' ? 'Saldata con' : 'Abbinata a') : `Nessun ${verbo} abbinato`}</h3>
-        ${p.movimenti.length ? `<ul class="elenco-movimenti">${p.movimenti.map((m) => riga(m, `<button class="pulsante piccolo" data-separa="${m.id}">Separa</button>`)).join('')}</ul>` : ''}
-        ${p.stato === 'saldata' ? '' : `
+      <div>${storniFattura(f, p)}<h3>${p.movimenti.length ? (p.stato === 'saldata' ? 'Saldata con' : 'Abbinata a') : `Nessun ${verbo} abbinato`}</h3>
+        ${p.movimenti.length ? `<ul class="elenco-movimenti">${p.movimenti.map((m) => riga(m, `<button class="pulsante piccolo" data-separa="${m.id}">Separa</button>`, F.importoDi(f, m), insieme(m))).join('')}</ul>` : ''}
+        ${p.stato === 'saldata' ? (attendeRimborso && cand.length ? `<h3>Movimenti che possono essere il rimborso</h3><ul class="elenco-movimenti">${cand.slice(0, 8).map((c) => riga(c.m, `<button class="pulsante piccolo primario" data-abbina="${c.m.id}">Abbina</button>`, c.disponibile)).join('')}</ul>` : '') : `
           <h3>${cand.length ? `Movimenti da ${euro(p.residuo)} € che possono esserne il ${verbo}` : `Nessun movimento da ${euro(p.residuo)} € in date vicine alla fattura`}</h3>
-          ${cand.length ? `<ul class="elenco-movimenti">${cand.slice(0, 8).map((c) => riga(c.m, `<button class="pulsante piccolo primario" data-abbina="${c.m.id}">Abbina</button>`)).join('')}</ul>` : ''}
+          ${cand.length ? `<ul class="elenco-movimenti">${cand.slice(0, 8).map((c) => riga(c.m, `<button class="pulsante piccolo primario" data-abbina="${c.m.id}">Abbina</button>`, c.disponibile)).join('')}</ul>` : ''}
+          ${quasi.length ? `<h3>Stesso nome, importo diverso</h3><ul class="elenco-movimenti" id="fQuasi">${quasi.map((c) => riga(c.m, `<button class="pulsante piccolo" data-abbina="${c.m.id}">Abbina</button>`, c.disponibile, scarto(c.diff))).join('')}</ul>` : ''}
           <div class="modulo" style="margin-top:10px"><label class="campo" for="fAltri">Cerca tra gli altri movimenti (pagamenti in più rate, importi diversi)<input type="search" id="fAltri" value="${esc(altriMovimenti)}" placeholder="es. il nome della controparte"></label></div>
-          ${altri.length ? `<ul class="elenco-movimenti">${altri.map((c) => riga(c.m, `<button class="pulsante piccolo" data-abbina="${c.m.id}">Abbina</button>`)).join('')}</ul>` : t ? '<p class="tenue piccolo">Nessun movimento con questo testo.</p>' : ''}`}
+          ${altri.length ? `<ul class="elenco-movimenti">${altri.map((c) => riga(c.m, `<button class="pulsante piccolo" data-abbina="${c.m.id}">Abbina</button>`, c.disponibile, scarto(c.diff))).join('')}</ul>` : t ? '<p class="tenue piccolo">Nessun movimento con questo testo.</p>' : ''}`}
       </div></div>`;
+  }
+  /* Note di credito: la fattura che stornano, o quelle che si possono collegare. */
+  function storniFattura(f, p) {
+    if (F.eNota(f)) {
+      if (p.storna) return `<h3>Storna la fattura</h3><ul class="elenco-movimenti corto"><li><span>${dataIt(p.storna.data)}</span><span class="desc">${esc(p.storna.numero)} di ${esc(p.storna.controparte)}</span><span class="num">${euro(p.storna.totale)}</span><button class="pulsante piccolo" id="fScollega">Scollega</button></li></ul>`;
+      const c = F.stornabili(stato, f).slice(0, 8);
+      return `<h3>${c.length ? 'Quale fattura storna?' : 'Nessuna fattura precedente di questa controparte'}</h3>${c.length ? `<ul class="elenco-movimenti corto">${c.map((x) => `<li><span>${dataIt(x.data)}</span><span class="desc">${esc(x.numero)}</span><span class="num">${euro(x.totale)}</span><button class="pulsante piccolo primario" data-storna="${x.id}">Collega</button></li>`).join('')}</ul>` : '<p class="tenue piccolo">Aggiungi prima la fattura, poi collega la nota.</p>'}`;
+    }
+    const libere = stato.fatture.filter((n) => F.eNota(n) && !n.stornaId && F.statoPagamento(stato, n).stato !== 'saldata' && F.stornabili(stato, n).includes(f));
+    return libere.length ? `<h3>Note di credito da collegare</h3><ul class="elenco-movimenti corto">${libere.map((n) => `<li><span>${dataIt(n.data)}</span><span class="desc">${esc(n.numero)}</span><span class="num">${euro(-n.totale)}</span><button class="pulsante piccolo" data-con-nota="${n.id}">Collega</button></li>`).join('')}</ul>` : '';
+  }
+  /* Pagamento o incasso di più fatture insieme. */
+  function barraInsieme() {
+    const docs = stato.fatture.filter((f) => fattScelte.has(f.id)); if (!docs.length) return '';
+    const misti = new Set(docs.map((f) => f.direzione)).size > 1, tot = F.residuoCon(stato, docs), c = docs.length > 1 && !misti ? F.candidatiInsieme(stato, docs).slice(0, 6) : [];
+    return `<div class="scelte-scadenze" id="insieme"><h3>${docs.length === 1 ? '1 fattura scelta' : `${docs.length} fatture scelte`}: ${euro(Math.abs(tot))} € da ${tot < 0 ? 'pagare' : 'incassare'}</h3>
+      ${docs.length === 1 ? '<p class="tenue piccolo">Scegli le altre fatture saldate con lo stesso movimento.</p>' : misti ? '<p class="ko">Scegli solo fatture ricevute o solo fatture emesse.</p>'
+        : c.length ? `<ul class="elenco-movimenti corto">${c.map((x) => `<li><span>${dataIt(C.dataContabile(x.m))}</span><span class="desc" title="${esc(x.m.descrizione)}">${esc(x.m.descrizione)}<span class="${x.diff ? 'ko' : 'ok'} piccolo" style="display:block">${x.diff ? `${euro(Math.abs(x.diff))} € in ${x.diff > 0 ? 'più' : 'meno'}` : 'importo uguale'}</span></span><span class="num ${x.disponibile >= 0 ? 'pos' : 'neg'}">${euro(x.disponibile)}</span><button class="pulsante piccolo primario" data-insieme="${x.m.id}">Abbina a tutte</button></li>`).join('')}</ul><p class="tenue piccolo">L'app salda prima le fatture più vecchie. Se il pagamento non basta, la differenza resta sull'ultima.</p>`
+          : '<p class="tenue piccolo">Nessun movimento con questo totale, né con il nome della controparte e un importo vicino.</p>'}
+      <button class="pulsante piccolo" id="insiemeNo">Togli la scelta</button></div>`;
+  }
+  function datiIva(f) {
+    if (!f.iva || !I.scelte(stato).periodo) return '';
+    const r = I.righe(stato, I.meseDi(f).slice(0, 4)).find((x) => x.f === f); if (r && r.esclusa) return `<p class="tenue piccolo">Fuori dal conto dell'IVA: ${esc(r.esclusa)}.</p>`;
+    const [a, m] = f.data.slice(0, 7).split('-').map(Number), mesi = Array.from({ length: 13 }, (_, i) => { const t = a * 12 + m - 1 + i; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`; });
+    return `<div class="modulo" style="margin:8px 0"><label class="campo" for="fMeseIva">L'IVA conta a<select id="fMeseIva">${mesi.map((x) => `<option value="${x}" ${x === I.meseDi(f) ? 'selected' : ''}>${MESI[Number(x.slice(5)) - 1]} ${x.slice(0, 4)}</option>`).join('')}</select></label>
+      ${f.direzione === 'ricevuta' ? `<label class="campo" for="fDetraibile">IVA che recuperi, %<input type="text" id="fDetraibile" inputmode="decimal" size="5" value="${String(I.quotaDetraibile(stato, f)).replace('.', ',')}"></label>` : ''}</div>`;
+  }
+  function collegaDettaglio(f) {
+    const fatto = () => { salva(); disegna(); };
+    if ($('#fScollega')) $('#fScollega').onclick = () => { F.scollegaNota(f); fatto(); };
+    const storna = (nota, fattura) => { F.collegaNota(stato, nota, fattura); F.abbinaAutomatico(stato, { soloNome: true }); fatto(); avviso(`Nota di credito collegata alla fattura ${fattura.numero}.`); };
+    $$('[data-storna]').forEach((b) => (b.onclick = () => storna(f, stato.fatture.find((x) => x.id === b.dataset.storna))));
+    $$('[data-con-nota]').forEach((b) => (b.onclick = () => storna(stato.fatture.find((x) => x.id === b.dataset.conNota), f)));
+    if ($('#fLibera')) $('#fLibera').onclick = () => { const n = F.statoPagamento(stato, f).inPiu; if (!F.liberaAvanzo(stato, f)) return errore('Separa prima uno dei pagamenti abbinati.'); fatto(); avviso(`${euro(n)} € liberi: ora li puoi abbinare a un'altra fattura.`); };
+    if ($('#fAccetta')) $('#fAccetta').onclick = () => { F.accettaDifferenza(stato, f); fatto(); };
+    if ($('#fRiapri')) $('#fRiapri').onclick = () => { delete f.differenzaOk; fatto(); };
+    if ($('#fMeseIva')) $('#fMeseIva').onchange = (e) => { if (e.target.value === f.data.slice(0, 7)) delete f.meseIva; else f.meseIva = e.target.value; fatto(); };
+    if ($('#fDetraibile')) $('#fDetraibile').onchange = (e) => { const v = C.parseAmount(e.target.value); if (v == null || v < 0 || v > 100) return errore('Scrivi una percentuale tra 0 e 100.', e.target); f.ivaDetraibile = v; fatto(); };
   }
   function moduloNuovaFattura() {
     const f = moduloFattura, nuova = !f.id, num = (n) => (n || n === 0 ? String(n).replace('.', ',') : '');
@@ -1704,6 +1807,7 @@
       </div>
       <div class="modulo" style="margin-top:8px"><button class="pulsante piccolo" id="mCercaEuro">Cerca l'importo tra i movimenti</button><span class="tenue piccolo">Utile per le fatture in dollari o altra valuta: prende gli euro usciti dalla banca.</span></div>
       <div id="mProposte" role="status"></div>
+      ${f.direzione === 'emessa' || f.origine === 'xml' ? '' : '<div class="modulo" style="margin-top:8px"><button class="pulsante piccolo" id="mInNotula">È una notula</button><span class="tenue piccolo">Senza IVA, con la ritenuta calcolata: prestazioni occasionali e diritti d\'autore.</span></div>'}
       <div class="modulo" style="margin-top:10px">
         <label class="campo" for="mFile">File (ne resta solo il nome)<input type="text" id="mFile" value="${esc(f.file)}" size="30" placeholder="es. Zapier invoice 2027-01.pdf"></label>
         <label class="pulsante piccolo">Scegli il PDF<input type="file" id="mPdf" accept=".pdf,image/*" class="file-nascosto"></label>
@@ -1711,6 +1815,155 @@
       </div>
       <div class="modulo" style="margin-top:12px"><button class="pulsante primario" id="mSalva">${nuova ? 'Aggiungi' : 'Salva'}</button><button class="pulsante" id="mChiudi">${ai ? 'Salta questo PDF' : 'Chiudi'}</button></div>
     </div>`;
+  }
+  // ---------- notule e ritenute ----------
+  const menuFatture = () => `<nav class="menu-parti" aria-label="Parti di Fatture">${[['elenco', 'Fatture e notule'], ['iva', 'IVA'], ['ritenute', 'Ritenute']].map(([id, nome]) => `<button data-parte-fatture="${id}" ${id === parteFatture ? 'class="attiva" aria-current="true"' : ''}>${nome}</button>`).join('')}</nav>`;
+  function collegaMenuFatture() {
+    $$('[data-parte-fatture]').forEach((b) => (b.onclick = () => { parteFatture = b.dataset.parteFatture; disegna(); $(`[data-parte-fatture="${parteFatture}"]`).focus(); }));
+  }
+  // se la voce dedicata non c'è ancora, il modulo propone di crearla al salvataggio
+  function vociNotula(tipo, scelta) {
+    const v = R.vocePer(stato, tipo);
+    return (v ? '' : `<option value="+" ${scelta ? '' : 'selected'}>Crea la voce "${esc(R.nomeVocePer(tipo))}"</option>`) + opzioniVoci(scelta || (v && v.id), 'uscita');
+  }
+  function moduloNotula() {
+    const f = moduloFattura, nuova = !f.id, num = (n) => (n || n === 0 ? String(n).replace('.', ',') : '');
+    return `<div class="scelte-scadenze" id="moduloFattura"><h3>${nuova ? 'Aggiungi una notula' : 'Modifica la notula'}</h3>
+      <div class="modulo">
+        <label class="campo" for="nTipo">Tipo<select id="nTipo">${Object.entries(R.TIPI).map(([id, t]) => `<option value="${id}" ${id === f.notula ? 'selected' : ''}>${esc(t.nome)}</option>`).join('')}</select></label>
+        <label class="campo" for="mControparte">Chi l'ha emessa<input type="text" id="mControparte" value="${esc(f.controparte)}" size="26"></label>
+        <label class="campo" for="mId">Codice fiscale (facoltativo)<input type="text" id="mId" value="${esc(f.idFiscale)}" size="18"></label>
+        <label class="campo" for="mNumero">Numero (facoltativo)<input type="text" id="mNumero" value="${esc(f.numero)}" size="8"></label>
+        <label class="campo" for="mData">Data<input type="date" id="mData" value="${esc(f.data)}"></label>
+      </div>
+      <div class="modulo" style="margin-top:10px">
+        <label class="campo" for="nCompenso">Compenso lordo €<input type="text" id="nCompenso" value="${num(f.totale == null || f.totale === '' ? '' : R.compensoDi(f))}" size="10" inputmode="decimal"></label>
+        <label class="campo" for="nBollo">Marca da bollo €<input type="text" id="nBollo" value="${num(f.bollo || '')}" size="6" inputmode="decimal" placeholder="0"></label>
+        <label class="campo" for="mRitenuta">Ritenuta €<input type="text" id="mRitenuta" value="${num(f.ritenuta)}" size="8" inputmode="decimal"></label>
+        <label class="campo" for="mScadenza">Da pagare entro<input type="date" id="mScadenza" value="${esc(f.scadenza)}"></label>
+        <label class="campo" for="mVoce">Voce<select id="mVoce">${vociNotula(f.notula, f.voceId)}</select></label>
+      </div>
+      <p id="nNetto" role="status"></p>
+      <p class="tenue piccolo">Scrivi il bollo solo se lo rimborsi tu. Se il commercialista ti indica una ritenuta diversa, correggila.</p>
+      <div class="modulo" style="margin-top:10px">
+        <label class="campo" for="mFile">File (ne resta solo il nome)<input type="text" id="mFile" value="${esc(f.file)}" size="30"></label>
+        <label class="pulsante piccolo">Scegli il PDF<input type="file" id="mPdf" accept=".pdf,image/*" class="file-nascosto"></label>
+        <label class="campo" for="mNotaTesto">Nota<input type="text" id="mNotaTesto" value="${esc(f.nota)}" size="30"></label>
+      </div>
+      <div class="modulo" style="margin-top:12px"><button class="pulsante primario" id="mSalva">${nuova ? 'Aggiungi' : 'Salva'}</button><button class="pulsante" id="mChiudi">${f.daAI ? 'Salta questo PDF' : 'Chiudi'}</button></div>
+    </div>`;
+  }
+  function collegaNotula() {
+    const imp = (id) => Math.abs(C.parseAmount($(id).value) || 0), tipo = () => $('#nTipo').value;
+    let aMano = moduloFattura.ritenuta != null && moduloFattura.ritenuta !== '' && moduloFattura.ritenuta !== R.ritenutaDi(moduloFattura.notula, imp('#nCompenso')); // una ritenuta corretta a mano non si ricalcola da sola
+    let voceScelta = !!moduloFattura.voceId;
+    const conti = () => {
+      if (!aMano) $('#mRitenuta').value = $('#nCompenso').value.trim() ? R.ritenutaDi(tipo(), imp('#nCompenso')).toFixed(2).replace('.', ',') : '';
+      $('#nNetto').innerHTML = `Da pagare: <b>${euro(C.round2(imp('#nCompenso') + imp('#nBollo') - imp('#mRitenuta')))} €</b> <span class="tenue piccolo">Ritenuta: ${aMano ? 'scritta a mano' : R.TIPI[tipo()].spiega}.</span>`;
+    };
+    $('#nTipo').onchange = () => { aMano = false; if (!voceScelta) $('#mVoce').innerHTML = vociNotula(tipo(), null); conti(); };
+    $('#nCompenso').oninput = conti; $('#nBollo').oninput = conti;
+    $('#mRitenuta').oninput = () => { aMano = !!$('#mRitenuta').value.trim(); conti(); };
+    $('#mRitenuta').onblur = conti; // svuotata, torna quella calcolata
+    $('#mVoce').onchange = () => { voceScelta = true; };
+    $('#mChiudi').onclick = () => { moduloFattura = null; prossimaAI(); disegna(); };
+    $('#mSalva').onclick = () => {
+      const compenso = imp('#nCompenso'), controparte = $('#mControparte').value.trim(), data = $('#mData').value;
+      if (!controparte || !data || !compenso) return errore('Servono almeno chi ha emesso la notula, la data e il compenso.', !controparte && $('#mControparte'), !data && $('#mData'), !compenso && $('#nCompenso'));
+      if (imp('#mRitenuta') > compenso) return errore('La ritenuta supera il compenso.', $('#mRitenuta'));
+      const dati = R.datiNotula({ tipo: tipo(), compenso, bollo: imp('#nBollo'), ritenuta: imp('#mRitenuta'), controparte, data, idFiscale: $('#mId').value.trim().toUpperCase(), numero: $('#mNumero').value,
+        scadenza: $('#mScadenza').value, file: $('#mFile').value.trim(), nota: $('#mNotaTesto').value.trim() });
+      const voce = $('#mVoce').value;
+      registraDocumento(dati, () => (voce === '+' ? R.creaVocePer(stato, dati.notula).id : voce || null), null);
+    };
+    conti();
+  }
+  function disegnaIva() {
+    const oggi = oggiISO(), s = I.scelte(stato), c = I.conto(stato, anno), num = (n) => (n ? String(n).replace('.', ',') : '');
+    const badge = (x) => x.resta > 0.005 ? (x.scadenza < oggi ? '<span class="scadenza vicino">controlla se l\'hai versata</span>' : '<span class="scadenza">da versare</span>')
+      : x.versato ? `<span class="scadenza saldata">${x.resta < -0.005 ? `versati ${euro(-x.resta)} € in più` : 'versata'}</span>` : x.aCredito ? `<span class="tenue piccolo">credito di ${euro(x.aCredito)} €, passa al periodo dopo</span>` : '';
+    $('#contenuto').innerHTML = `
+      ${menuFatture()}
+      <div class="pannello"><h2>Conto dell'IVA, ${anno}</h2>
+        <p class="tenue">L'IVA delle fatture emesse meno quella che recuperi sulle ricevute. È una stima, per sapere quanto tenere da parte: la liquidazione la fa il commercialista.</p>
+        <div class="modulo">
+          <label class="campo" for="ivaPeriodo">Versi l'IVA<select id="ivaPeriodo">${s.periodo ? '' : '<option value="">— scegli —</option>'}${Object.entries(I.PERIODI).map(([k, n]) => `<option value="${k}" ${k === s.periodo ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+          ${c ? `<label class="campo" for="ivaDetraibile">IVA che recuperi di solito, %<input type="text" id="ivaDetraibile" inputmode="decimal" size="5" value="${num(s.detraibile) || 0}"></label>
+          <label class="campo" for="ivaCredito">Credito dal ${anno - 1} €<input type="text" id="ivaCredito" inputmode="decimal" size="9" value="${num(s.credito[anno])}" placeholder="0"></label>
+          <label class="campo" for="ivaAcconto">Acconto di dicembre versato €<input type="text" id="ivaAcconto" inputmode="decimal" size="9" value="${num(s.acconto[anno])}" placeholder="0"></label>
+          ${s.periodo === 'trimestrale' ? `<label class="campo"><span>&nbsp;</span><span><input type="checkbox" id="ivaInteressi" ${s.interessi ? 'checked' : ''}> aggiungi l'1% di interessi</span></label>` : ''}` : ''}
+        </div>
+        ${!c ? '<p style="margin-top:12px">Scegli se versi l\'IVA ogni mese o ogni tre mesi. Se non lo sai, chiedi al commercialista.</p>' : `
+        <div class="tabella-scorre" style="margin-top:14px"><table id="tabIva"><thead><tr><th>Periodo</th><th class="num">Vendite €</th><th class="num">Acquisti €</th><th class="num">Credito prima €</th>${s.periodo === 'trimestrale' && s.interessi ? '<th class="num">Interessi €</th>' : ''}<th class="num">Da versare €</th><th>Entro</th><th>Stato</th><th></th></tr></thead><tbody>
+          ${c.righe.map((x) => `<tr data-periodo="${x.id}"><td>${x.nome}</td><td class="num">${x.debito ? euro(x.debito) : ''}</td><td class="num">${x.credito ? euro(-x.credito) : ''}</td><td class="num">${x.precedente ? euro(-x.precedente) : ''}</td>${s.periodo === 'trimestrale' && s.interessi ? `<td class="num">${x.interessi ? euro(x.interessi) : ''}</td>` : ''}<td class="num"><b>${x.dovuto ? euro(x.dovuto) : ''}</b>${x.versato && x.resta > 0.005 ? `<div class="tenue piccolo">restano ${euro(x.resta)}</div>` : ''}</td><td>${dataIt(x.scadenza)}</td><td>${badge(x)}</td>
+            <td>${x.resta > 0.005 ? `<button class="pulsante piccolo primario" data-iva-versata="${x.id}" aria-label="Segna come versata l'IVA di ${x.nome}">Segna versata</button> ` : ''}${x.versato ? `<button class="pulsante piccolo" data-iva-annulla="${x.id}" aria-label="Annulla il versamento di ${x.nome}">Annulla</button> ` : ''}${x.righe.length ? `<button class="pulsante piccolo" data-iva-dettagli="${x.id}" aria-expanded="${periodoIva === x.id}" aria-label="Dettagli di ${x.nome}">${periodoIva === x.id ? 'Chiudi' : 'Dettagli'}</button>` : ''}</td></tr>
+            ${periodoIva === x.id && x.righe.length ? `<tr class="dettaglio-fattura"><td colspan="9"><table><thead><tr><th>Data</th><th>Fattura</th><th>Tipo</th><th class="num">IVA €</th><th class="num">Conta per €</th></tr></thead><tbody>${x.righe.map((r) => `<tr><td>${dataIt(r.f.data)}</td><td>${esc(r.f.numero)} di ${esc(r.f.controparte)}</td><td>${nomeTipo(r.f)}${r.esclusa ? `, ${esc(r.esclusa)}` : ''}</td><td class="num">${euro(r.iva)}</td><td class="num">${euro(r.debito - r.credito)}</td></tr>`).join('')}</tbody></table></td></tr>` : ''}`).join('')}</tbody></table></div>
+        ${c.creditoFinale ? `<p>A fine anno resta un credito di <b>${euro(c.creditoFinale)} €</b>.</p>` : ''}
+        <p class="tenue piccolo">Conta la data della fattura. Se una fattura ricevuta va in un altro mese, o recuperi solo una parte dell'IVA, aprila in "Fatture e notule" e correggila lì. Restano fuori le fatture con IVA versata dal cliente e il reverse charge. Il conto non segue l'IVA per cassa e non legge gli F24: i versamenti li segni tu.</p>`}
+      </div>`;
+    collegaMenuFatture();
+    const rifai = (id) => { salva(); disegna(); if ($(id)) $(id).focus(); };
+    $('#ivaPeriodo').onchange = (e) => { I.scegli(stato, { periodo: e.target.value }); periodoIva = null; rifai('#ivaPeriodo'); };
+    if (!c) return;
+    const importo = (e) => { const v = e.target.value.trim() ? C.parseAmount(e.target.value) : 0; return v == null || v < 0 ? null : v; };
+    $('#ivaDetraibile').onchange = (e) => { const v = importo(e); if (v == null || v > 100) return errore('Scrivi una percentuale tra 0 e 100.', e.target); I.scegli(stato, { detraibile: v }); rifai('#ivaDetraibile'); };
+    [['#ivaCredito', 'credito'], ['#ivaAcconto', 'acconto']].forEach(([id, campo]) => ($(id).onchange = (e) => { const v = importo(e); if (v == null) return errore('Scrivi un importo.', e.target); I.perAnno(stato, campo, anno, v); rifai(id); }));
+    if ($('#ivaInteressi')) $('#ivaInteressi').onchange = (e) => { I.scegli(stato, { interessi: e.target.checked }); rifai('#ivaInteressi'); };
+    $$('[data-iva-versata]').forEach((b) => (b.onclick = () => { I.segnaVersata(stato, b.dataset.ivaVersata); rifai(`[data-iva-annulla="${b.dataset.ivaVersata}"]`); }));
+    $$('[data-iva-annulla]').forEach((b) => (b.onclick = () => { I.annullaVersata(stato, b.dataset.ivaAnnulla); rifai(`[data-iva-versata="${b.dataset.ivaAnnulla}"]`); }));
+    $$('[data-iva-dettagli]').forEach((b) => (b.onclick = () => { const id = b.dataset.ivaDettagli; periodoIva = periodoIva === id ? null : id; disegna(); $(`[data-iva-dettagli="${id}"]`).focus(); }));
+  }
+  function disegnaRitenute() {
+    const oggi = oggiISO(), mesi = R.daVersare(stato, anno), attesa = R.inAttesa(stato, 'ricevuta'), sub = R.subite(stato, anno), subAttesa = R.inAttesa(stato, 'emessa');
+    const tot = (k) => C.round2(mesi.reduce((s, x) => s + x[k], 0)), cat = Object.keys(R.CATEGORIE);
+    const nomeMese = (m) => new Date(m + '-15T12:00:00').toLocaleDateString('it-IT', { month: 'long', year: 'numeric' });
+    const badge = (x) => x.resta <= 0.005 ? (x.dovuto || x.versato ? `<span class="scadenza saldata">${x.resta < -0.005 ? `versati ${euro(-x.resta)} € in più` : 'versate'}</span>` : '')
+      : x.scadenza < oggi ? '<span class="scadenza vicino">controlla se le hai versate</span>' : '<span class="scadenza">da versare</span>';
+    $('#contenuto').innerHTML = `
+      ${menuFatture()}
+      <div class="pannello"><div class="testa-adempimenti"><h2>Ritenute da versare, ${anno}</h2></div>
+        <p class="tenue">Quando paghi una notula o una fattura con ritenuta, ne trattieni una parte e la versi con l'F24 il mese dopo. Il mese è quello del pagamento abbinato.</p>
+        ${mesi.length ? `<div class="tabella-scorre"><table id="tabRitenute"><thead><tr><th>Pagate a</th>${cat.map((c) => `<th class="num">${R.CATEGORIE[c]} €</th>`).join('')}<th class="num">Totale €</th><th>Da versare entro</th><th>Stato</th><th></th></tr></thead><tbody>
+          ${mesi.map((x) => `<tr data-mese="${x.mese}"><td>${nomeMese(x.mese)}</td>${cat.map((c) => `<td class="num">${x[c] ? euro(x[c]) : ''}</td>`).join('')}<td class="num"><b>${euro(x.dovuto)}</b>${x.versato && x.resta > 0.005 ? `<div class="tenue piccolo">restano ${euro(x.resta)}</div>` : ''}</td><td>${dataIt(x.scadenza)}</td><td>${badge(x)}</td>
+            <td>${x.resta > 0.005 ? `<button class="pulsante piccolo primario" data-versate="${x.mese}" aria-label="Segna come versate le ritenute di ${nomeMese(x.mese)}">Segna versate</button> ` : ''}${x.versato ? `<button class="pulsante piccolo" data-non-versate="${x.mese}" aria-label="Annulla il versamento di ${nomeMese(x.mese)}">Annulla</button> ` : ''}${x.righe.length ? `<button class="pulsante piccolo" data-mese-ritenute="${x.mese}" aria-expanded="${meseRitenute === x.mese}" aria-label="Dettagli di ${nomeMese(x.mese)}">${meseRitenute === x.mese ? 'Chiudi' : 'Dettagli'}</button>` : ''}</td></tr>
+            ${meseRitenute === x.mese && x.righe.length ? `<tr class="dettaglio-fattura"><td colspan="8"><table><thead><tr><th>Pagata il</th><th>A chi</th><th>Tipo</th><th class="num">Compenso €</th><th class="num">Ritenuta €</th></tr></thead><tbody>${x.righe.map((r) => `<tr><td>${dataIt(r.data)}</td><td>${esc(r.f.controparte)}</td><td>${r.f.notula ? esc((R.TIPI[r.f.notula] || R.TIPI.occasionale).nome) : 'Fattura ' + esc(r.f.numero)}</td><td class="num">${euro(r.compenso)}</td><td class="num">${euro(r.ritenuta)}</td></tr>`).join('')}</tbody></table></td></tr>` : ''}`).join('')}
+          <tr class="totale"><td>Totale</td>${cat.map((c) => `<td class="num">${euro(tot(c))}</td>`).join('')}<td class="num">${euro(tot('dovuto'))}</td><td></td><td></td><td></td></tr></tbody></table></div>`
+          : `<p>Nessuna ritenuta sui pagamenti del ${anno}.</p>`}
+        ${attesa.length ? `<div class="aiuto" id="ritAttesa"><b>Ancora fuori dal conto: ${euro(attesa.reduce((s, x) => s + x.ritenuta, 0))} €.</b> ${attesa.length === 1 ? 'Un documento non ha' : `${attesa.length} documenti non hanno`} ancora un pagamento abbinato: ${attesa.slice(0, 5).map((x) => esc(x.f.controparte)).join(', ')}${attesa.length > 5 ? '...' : ''}. Se hai già pagato, abbina il movimento in "Fatture e notule".</div>` : ''}
+        <p class="tenue piccolo">Mancano le ritenute sui dipendenti e sugli amministratori: le calcola il consulente del lavoro. L'app non sa se hai pagato l'F24, quindi lo segni tu. Controlla i totali con il commercialista prima di versare.</p>
+      </div>
+      <div class="pannello" id="ritSubite"><h2>Ritenute subite, ${anno}</h2>
+        <p class="tenue">I clienti le hanno trattenute sulle fatture che hai emesso e le versano al posto tuo. Sono un credito d'imposta: confrontale con le certificazioni che ricevi.</p>
+        ${sub.length ? `<table><thead><tr><th>Cliente</th><th>P. IVA o C.F.</th><th class="num">Compenso €</th><th class="num">Ritenuta €</th></tr></thead><tbody>${sub.map((x) => `<tr><td>${esc(x.nome)}</td><td>${esc(x.idFiscale)}</td><td class="num">${euro(x.compenso)}</td><td class="num">${euro(x.ritenuta)}</td></tr>`).join('')}
+          <tr class="totale"><td>Totale</td><td></td><td class="num">${euro(sub.reduce((s, x) => s + x.compenso, 0))}</td><td class="num">${euro(sub.reduce((s, x) => s + x.ritenuta, 0))}</td></tr></tbody></table>` : `<p>Nessuna sugli incassi del ${anno}.</p>`}
+        ${subAttesa.length ? `<p class="tenue piccolo">Altri ${euro(subAttesa.reduce((s, x) => s + x.ritenuta, 0))} € riguardano fatture emesse senza un incasso abbinato.</p>` : ''}
+      </div>`;
+    collegaMenuFatture();
+    $$('[data-versate]').forEach((b) => (b.onclick = () => { R.segnaVersate(stato, b.dataset.versate); salva(); disegna(); $(`[data-non-versate="${b.dataset.versate}"]`).focus(); }));
+    $$('[data-non-versate]').forEach((b) => (b.onclick = () => { const m = b.dataset.nonVersate; R.annullaVersate(stato, m); salva(); disegna(); if ($(`[data-versate="${m}"]`)) $(`[data-versate="${m}"]`).focus(); }));
+    $$('[data-mese-ritenute]').forEach((b) => (b.onclick = () => { const m = b.dataset.meseRitenute; meseRitenute = meseRitenute === m ? null : m; disegna(); $(`[data-mese-ritenute="${m}"]`).focus(); }));
+  }
+  /* Salva il documento del modulo aperto, nuovo o modificato, e cerca il pagamento. */
+  function registraDocumento(dati, scegliVoce, movScelto) {
+    // il movimento scelto per l'importo, se l'importo è rimasto quello; altrimenti i soli casi sicuri
+    const pagaCon = (f) => {
+      const m = movScelto && stato.movimenti.find((y) => y.id === movScelto);
+      if (m && !f.movimenti.length && Math.abs(Math.abs(m.importo) - f.daPagare) < 0.011 && Math.sign(m.importo) === F.segnoAtteso(f)) F.abbina(stato, f, m.id);
+      else F.abbinaAutomatico(stato, { soloNome: true });
+    };
+    if (moduloFattura.id) { // modifica: si ricalcolano gli importi e si tengono gli abbinamenti
+      const vecchia = stato.fatture.find((f) => f.id === moduloFattura.id), rifatta = F.nuovaFattura({ ...dati, origine: vecchia.origine, importazione: vecchia.importazione }), voceId = scegliVoce();
+      Object.assign(vecchia, { ...rifatta, id: vecchia.id, movimenti: vecchia.movimenti, voceId: vecchia.voceId });
+      if (!F.eNota(vecchia)) delete vecchia.stornaId;
+      if (voceId !== vecchia.voceId) F.cambiaVoce(stato, vecchia, voceId);
+      pagaCon(vecchia);
+    } else {
+      const nuova = F.nuovaFattura(dati);
+      if (stato.fatture.some((x) => F.chiaveFattura(x) === F.chiaveFattura(nuova)) && !confirm(`Esiste già ${dati.notula ? 'un documento' : 'una fattura'} con lo stesso numero, data e controparte. ${dati.notula ? 'Aggiungo la notula' : 'La aggiungo'} lo stesso?`)) return;
+      nuova.voceId = scegliVoce();
+      stato.fatture.push(nuova); fatturaAperta = nuova.id; pagaCon(nuova);
+    }
+    moduloFattura = null; prossimaAI(); salva(); disegna();
   }
   async function caricaXML(files) {
     const letti = [], errori = [];
@@ -1726,7 +1979,7 @@
     const n = esito.aggiunte ? F.abbinaAutomatico(stato) : 0;
     ultimaImportFatture = {
       id: esito.importazione, aggiunte: esito.aggiunte,
-      testo: [`<b>${esito.aggiunte} fatture aggiunte</b>`, esito.doppioni && `${esito.doppioni} già presenti`, n && `${n} abbinate a un movimento`,
+      testo: [`<b>${esito.aggiunte} fatture aggiunte</b>`, esito.doppioni && `${esito.doppioni} già presenti`, esito.storni && `${esito.storni} note di credito collegate`, n && `${n} abbinate a un movimento`,
         esito.senzaDirezione && `${esito.senzaDirezione} saltate: non sono intestate né emesse da ${esc(stato.azienda.nome)}`,
         errori.length && `${errori.length} file non letti (${esc(errori.slice(0, 3).join('; '))}${errori.length > 3 ? '...' : ''})`].filter(Boolean).join(', ') + '.',
     };
@@ -1734,8 +1987,10 @@
   }
   function collegaFatture() {
     const trova = (id) => stato.fatture.find((f) => f.id === id);
+    collegaMenuFatture();
+    $('#fNotula').onclick = () => { moduloFattura = { notula: 'occasionale', data: oggiISO() }; disegna(); $('#mControparte').focus(); };
     $('#fXml').onchange = (e) => caricaXML([...e.target.files]);
-    $('#fNuova').onclick = () => { moduloFattura = { direzione: filtriF.direzione || 'ricevuta', data: oggiISO() }; disegna(); $('#mControparte').focus(); };
+    $('#fNuova').onclick = () => { moduloFattura = { direzione: filtriF.direzione === 'emessa' ? 'emessa' : 'ricevuta', data: oggiISO() }; disegna(); $('#mControparte').focus(); };
     $('#fAuto').onclick = () => { const n = F.abbinaAutomatico(stato); salva(); disegna(); avviso(n ? `${n} fatture abbinate.` : 'Nessun abbinamento sicuro da fare: usa "Abbina" sulla singola fattura.'); };
     $('#fPiva').onchange = (e) => {
       const v = e.target.value.trim().toUpperCase();
@@ -1751,16 +2006,31 @@
     $$('.fVoce').forEach((s) => (s.onchange = (e) => { F.cambiaVoce(stato, trova(e.target.closest('tr').dataset.fattura), e.target.value); salva(); disegna(); }));
     $$('.fProgettoRiga').forEach((x) => (x.onchange = (e) => { P.assegnaFattura(stato, trova(e.target.closest('tr').dataset.fattura), e.target.value); salva(); disegna(); }));
     $$('[data-apri-fattura]').forEach((b) => (b.onclick = () => { fatturaAperta = fatturaAperta === b.dataset.apriFattura ? null : b.dataset.apriFattura; altriMovimenti = ''; disegna(); }));
+    $$('[data-stato-fatture]').forEach((b) => (b.onclick = () => { Object.assign(filtriF, { direzione: '', stato: b.dataset.statoFatture, anno: '', testo: '' }); disegna(); $('#ffStato').focus(); }));
+    $$('.fScegli').forEach((c) => (c.onchange = () => { const id = c.closest('tr').dataset.fattura; if (c.checked) fattScelte.add(id); else fattScelte.delete(id); disegna(); const x = $(`tr[data-fattura="${id}"] .fScegli`); if (x) x.focus({ preventScroll: true }); }));
+    if ($('#insiemeNo')) $('#insiemeNo').onclick = () => { fattScelte.clear(); disegna(); };
+    $$('[data-insieme]').forEach((b) => (b.onclick = () => {
+      const docs = stato.fatture.filter((x) => fattScelte.has(x.id)); F.abbinaInsieme(stato, docs, b.dataset.insieme); fattScelte.clear(); salva(); disegna();
+      const s = docs.map((x) => F.statoPagamento(stato, x)), piu = C.round2(s.reduce((t, x) => t + x.inPiu, 0)), meno = C.round2(s.reduce((t, x) => t + (x.stato === 'saldata' ? 0 : x.residuo), 0));
+      avviso(`${docs.length} fatture abbinate a un movimento.${meno ? ` Mancano ${euro(meno)} €.` : piu ? ` Pagati ${euro(piu)} € in più.` : ''}`);
+    }));
     const f = fatturaAperta && trova(fatturaAperta);
-    if (f) {
+    if (f && $('[data-modifica-fattura]')) {
+      collegaDettaglio(f);
       $$('[data-abbina]').forEach((b) => (b.onclick = () => { F.abbina(stato, f, b.dataset.abbina); salva(); disegna(); }));
       $$('[data-separa]').forEach((b) => (b.onclick = () => { F.separa(stato, f, b.dataset.separa); salva(); disegna(); }));
       if ($('#fAltri')) $('#fAltri').oninput = (e) => { altriMovimenti = e.target.value; clearTimeout(collegaFatture.t); collegaFatture.t = setTimeout(() => { disegna(); const i = $('#fAltri'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 300); };
       $('[data-modifica-fattura]').onclick = () => { moduloFattura = { ...f }; disegna(); $('#moduloFattura').scrollIntoView({ block: 'center' }); };
-      $('[data-togli-fattura]').onclick = () => { if (!confirm(`Tolgo la fattura ${f.numero} di ${f.controparte}?`)) return; F.togliFattura(stato, f); fatturaAperta = null; salva(); disegna(); };
+      $('[data-togli-fattura]').onclick = () => { if (!confirm(`Tolgo la ${f.notula ? 'notula' : 'fattura'} ${f.numero} di ${f.controparte}?`)) return; F.togliFattura(stato, f); fatturaAperta = null; salva(); disegna(); };
     }
-    if (moduloFattura) {
-      $('#mPdf').onchange = (e) => { if (e.target.files[0]) $('#mFile').value = e.target.files[0].name; };
+    if (moduloFattura) $('#mPdf').onchange = (e) => { if (e.target.files[0]) $('#mFile').value = e.target.files[0].name; };
+    if (moduloFattura && moduloFattura.notula) collegaNotula();
+    else if (moduloFattura) {
+      if ($('#mInNotula')) $('#mInNotula').onclick = () => { // si riparte da quello che è già scritto; la ritenuta si ricalcola
+        const totale = C.parseAmount($('#mTotale').value);
+        moduloFattura = { ...moduloFattura, notula: 'occasionale', bollo: 0, ritenuta: '', voceId: $('#mVoce').value || null, totale: totale == null ? '' : Math.abs(totale), controparte: $('#mControparte').value.trim(), idFiscale: $('#mId').value.trim(), numero: $('#mNumero').value, data: $('#mData').value, scadenza: $('#mScadenza').value, file: $('#mFile').value, nota: $('#mNotaTesto').value };
+        disegna(); $('#nTipo').focus();
+      };
       let movScelto = null; // movimento da cui viene l'importo in euro: si abbina quando si salva
       const cercaEuro = () => {
         const x = moduloFattura, dati = { direzione: $('#mDir').value, tipoDoc: $('#mNota').checked ? 'TD04' : 'TD01', controparte: $('#mControparte').value.trim(), data: $('#mData').value, valuta: x.valuta, totaleValuta: x.totaleValuta };
@@ -1792,24 +2062,8 @@
           numero: $('#mNumero').value, data, totale: Math.abs(totale), iva: Math.abs(C.parseAmount($('#mIva').value) || 0), ritenuta: Math.abs(C.parseAmount($('#mRitenuta').value) || 0),
           scadenza: $('#mScadenza').value, file: $('#mFile').value.trim(), nota: $('#mNotaTesto').value.trim(),
         };
-        const voceId = $('#mVoce').value || null;
-        // il movimento scelto per l'importo, se l'importo è rimasto quello; altrimenti i soli casi sicuri
-        const pagaCon = (f) => {
-          const m = movScelto && stato.movimenti.find((y) => y.id === movScelto);
-          if (m && !f.movimenti.length && Math.abs(Math.abs(m.importo) - f.daPagare) < 0.011 && Math.sign(m.importo) === F.segnoAtteso(f)) F.abbina(stato, f, m.id);
-          else F.abbinaAutomatico(stato, { soloNome: true });
-        };
-        if (moduloFattura.id) { // modifica: si ricalcolano gli importi e si tengono gli abbinamenti
-          const vecchia = trova(moduloFattura.id), rifatta = F.nuovaFattura({ ...dati, origine: vecchia.origine, importazione: vecchia.importazione });
-          Object.assign(vecchia, { ...rifatta, id: vecchia.id, movimenti: vecchia.movimenti, voceId: vecchia.voceId });
-          if (voceId !== vecchia.voceId) F.cambiaVoce(stato, vecchia, voceId);
-          pagaCon(vecchia);
-        } else {
-          const nuova = F.nuovaFattura({ ...dati, voceId });
-          if (stato.fatture.some((x) => F.chiaveFattura(x) === F.chiaveFattura(nuova)) && !confirm('Esiste già una fattura con lo stesso numero, data e controparte. La aggiungo lo stesso?')) return;
-          stato.fatture.push(nuova); fatturaAperta = nuova.id; pagaCon(nuova);
-        }
-        moduloFattura = null; prossimaAI(); salva(); disegna();
+        const voce = $('#mVoce').value || null;
+        registraDocumento(dati, () => voce, movScelto);
       };
     }
     collegaAI();
@@ -1882,7 +2136,10 @@
   // un movimento tolto (importazione annullata, conto eliminato) non resta abbinato
   function pulisciAbbinamenti() {
     const ci = new Set(stato.movimenti.map((m) => m.id));
-    (stato.fatture || []).concat(stato.buste || []).forEach((f) => (f.movimenti = f.movimenti.filter((id) => ci.has(id))));
+    (stato.fatture || []).concat(stato.buste || []).forEach((f) => {
+      f.movimenti = f.movimenti.filter((id) => ci.has(id));
+      if (f.importi) { Object.keys(f.importi).forEach((id) => { if (!ci.has(id)) delete f.importi[id]; }); if (!Object.keys(f.importi).length) delete f.importi; }
+    });
   }
 
   // ---------- personale: buste paga ----------
@@ -2037,6 +2294,7 @@
   const nelProgetto = (m, doc) => (filtri.progetto === '__nessuno' ? P.attribuibile(stato, m, doc) && P.quote(m, doc).some((q) => !q.progettoId) : P.quote(m, doc).some((q) => q.progettoId === filtri.progetto));
   function menuProgetto(m, doc) {
     if (P.eBusta(doc)) return '<div class="origine">Progetto: dalle percentuali del personale</div>';
+    if (F.condiviso(doc, m.id)) return '<div class="origine">Progetto: dalle fatture abbinate</div>';
     if (!P.attribuibile(stato, m, doc)) return '';
     const id = P.progettoDi(m, doc);
     return `<select class="sProgetto" data-progetto-mov="${m.id}" aria-label="Progetto per ${esc(m.descrizione)}, ${euro(m.importo)} €"><option value="">— nessun progetto —</option>${opzioniProgetti(id)}</select>`;
@@ -2377,11 +2635,24 @@
       .filter(({ f, p }) => f.data.startsWith(anno) || (p.stato !== 'saldata' && f.data.slice(0, 4) < anno)).sort((a, b) => a.f.data.localeCompare(b.f.data));
     if (fatt.length) {
       const ws4 = X.utils.json_to_sheet(fatt.map(({ f, p }) => { const v = voci.get(f.voceId); return {
-        Tipo: (F.NOTE_CREDITO.includes(f.tipoDoc) ? 'Nota di credito ' : '') + f.direzione, Data: dataIt(f.data), Numero: f.numero, Controparte: f.controparte, 'P. IVA / C.F.': f.idFiscale,
-        Imponibile: f.imponibile, IVA: f.iva, Totale: f.totale, Ritenuta: f.ritenuta, 'Da saldare': f.daPagare, Saldato: p.saldato, Resta: p.stato === 'saldata' ? 0 : p.residuo,
-        Scadenza: dataIt(f.scadenza), Stato: p.scaduta ? 'scaduta' : STATI_F[p.stato][0], 'Saldata il': p.stato === 'saldata' ? dataIt(p.data) : '', Voce: v ? C.nomeVoce(stato, v) : '', File: f.file, Nota: f.nota }; }));
-      ws4['!cols'] = [{ wch: 22 }, { wch: 11 }, { wch: 14 }, { wch: 34 }, { wch: 14 }, ...Array(7).fill({ wch: 11 }), { wch: 11 }, { wch: 10 }, { wch: 11 }, { wch: 34 }, { wch: 30 }, { wch: 24 }];
+        Tipo: f.notula ? nomeTipo(f) : (F.NOTE_CREDITO.includes(f.tipoDoc) ? 'Nota di credito ' : '') + f.direzione, Data: dataIt(f.data), Numero: f.numero, Controparte: f.controparte, 'P. IVA / C.F.': f.idFiscale,
+        Imponibile: f.imponibile, IVA: f.iva, Totale: f.totale, Ritenuta: f.ritenuta, 'Da saldare': f.daPagare, Saldato: p.saldato, Storno: p.storno || 0, Resta: p.stato === 'saldata' ? 0 : p.residuo, 'Pagato in più': p.inPiu || 0,
+        Scadenza: dataIt(f.scadenza), Stato: p.storna ? `storno della ${p.storna.numero}` : p.scaduta ? 'scaduta' : STATI_F[p.stato][0], 'Saldata il': p.stato === 'saldata' ? dataIt(p.data) : '', Voce: v ? C.nomeVoce(stato, v) : '', File: f.file, Nota: f.nota }; }));
+      ws4['!cols'] = [{ wch: 22 }, { wch: 11 }, { wch: 14 }, { wch: 34 }, { wch: 14 }, ...Array(9).fill({ wch: 11 }), { wch: 11 }, { wch: 10 }, { wch: 11 }, { wch: 34 }, { wch: 30 }, { wch: 24 }];
       X.utils.book_append_sheet(fogli, ws4, 'Fatture');
+    }
+    const rit = ['ricevuta', 'emessa'].flatMap((d) => R.righe(stato, d).filter((r) => r.mese.startsWith(anno)));
+    if (rit.length) {
+      const ws6 = X.utils.json_to_sheet(rit.map((r) => ({ Ritenuta: r.f.direzione === 'emessa' ? 'subita' : 'da versare', 'Pagata il': dataIt(r.data), 'Da versare entro': r.f.direzione === 'emessa' ? '' : dataIt(R.scadenzaDi(r.mese)), Controparte: r.f.controparte, 'P. IVA / C.F.': r.f.idFiscale,
+        Tipo: r.f.notula ? (R.TIPI[r.f.notula] || R.TIPI.occasionale).nome : 'Fattura', Numero: r.f.numero, Compenso: r.compenso, 'Ritenuta €': r.ritenuta })));
+      ws6['!cols'] = [{ wch: 11 }, { wch: 11 }, { wch: 16 }, { wch: 34 }, { wch: 18 }, { wch: 34 }, { wch: 12 }, { wch: 11 }, { wch: 11 }];
+      X.utils.book_append_sheet(fogli, ws6, 'Ritenute');
+    }
+    const ci = I.conto(stato, anno);
+    if (ci && ci.righe.some((x) => x.righe.length)) {
+      const ws7 = X.utils.json_to_sheet(ci.righe.map((x) => ({ Periodo: x.nome, 'IVA vendite': x.debito, 'IVA acquisti': x.credito, 'Credito prima': x.precedente, Acconto: x.acconto, Interessi: x.interessi, 'Da versare': x.dovuto, 'A credito': x.aCredito, Entro: dataIt(x.scadenza), Versato: x.versato })));
+      ws7['!cols'] = [{ wch: 24 }, ...Array(9).fill({ wch: 13 })];
+      X.utils.book_append_sheet(fogli, ws7, 'IVA');
     }
     X.writeFile(fogli, `${stato.azienda.nome} - movimenti ${anno}.xlsx`);
   }

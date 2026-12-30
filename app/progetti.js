@@ -52,11 +52,12 @@
     return ids.length > 1 ? undefined : ids[0] || null;
   }
   const interno = (stato, voceId) => { const v = stato.voci.find((x) => x.id === voceId); return !!v && v.tipo === 'giroconto'; };
-  const attribuibile = (stato, m, doc) => !eBusta(doc) && !C.quote(m).every((q) => interno(stato, q.voceId));
+  // un movimento che paga più fatture segue i progetti delle fatture
+  const attribuibile = (stato, m, doc) => !eBusta(doc) && !F.condiviso(doc, m.id) && !C.quote(m).every((q) => interno(stato, q.voceId));
   function assegnaFattura(stato, f, id) {
     f.progettoId = id || null; delete f.progettoDa;
     // i pagamenti seguono la fattura, e restano sul progetto anche se poi vengono separati
-    stato.movimenti.filter((m) => f.movimenti.includes(m.id) && !m.parti).forEach((m) => { m.progettoId = f.progettoId; });
+    stato.movimenti.filter((m) => f.movimenti.includes(m.id)).forEach((m) => { if (F.condiviso(f, m.id)) F.allinea(stato, m); else if (!m.parti) m.progettoId = f.progettoId; });
   }
   /* Restituisce falso se il movimento non si può attribuire. */
   function assegna(stato, m, id, doc) {
@@ -109,8 +110,13 @@
     const voci = new Map(stato.voci.map((v) => [v.id, v])), docs = F.fatturaDelMovimento(stato), netto = senzaIva(stato);
     const out = new Map(tutti(stato).map((p) => [p.id, { progetto: p, righe: [], entrate: 0, spese: 0, personale: 0, daPagare: 0, daIncassare: 0, daClassificare: 0, senzaFattura: 0, senzaContributi: 0 }]));
     stato.movimenti.forEach((m) => {
-      const doc = docs.get(m.id), k = fattore(stato, eBusta(doc) ? null : doc);
-      quote(m, doc).forEach((q) => {
+      const suo = docs.get(m.id);
+      // pagamento di più fatture: ognuna porta la sua parte, con la sua IVA e il suo progetto
+      const pezzi = F.condiviso(suo, m.id) && m.origine !== 'manuale'
+        ? F.documentiDi(stato, m.id).filter((d) => F.condiviso(d, m.id)).map((d) => ({ doc: d, qq: [{ voceId: d.voceId || m.voceId, importo: d.importi[m.id], nota: '', progettoId: d.progettoId || null }] }))
+        : [{ doc: suo, qq: quote(m, suo) }];
+      pezzi.forEach(({ doc, qq }) => qq.forEach((q) => {
+        const k = fattore(stato, eBusta(doc) ? null : doc);
         const r = out.get(q.progettoId), v = voci.get(q.voceId);
         if (!r || (v && v.tipo === 'giroconto')) return;
         const importo = round2(q.importo * k), entrata = v ? v.tipo === 'entrata' : doc ? doc.direzione === 'emessa' : q.importo > 0;
@@ -118,7 +124,7 @@
         if (!v) r.daClassificare++;
         if (netto && !doc) r.senzaFattura++;
         r.righe.push({ tipo: entrata ? 'entrata' : 'spesa', data: C.dataContabile(m), descrizione: m.descrizione, fattura: doc ? `${doc.numero} - ${doc.controparte}` : '', voce: v ? C.nomeVoce(stato, v) : 'DA CLASSIFICARE', movimentato: q.importo, importo, nota: q.nota || m.nota || '' });
-      });
+      }));
     });
     (stato.fatture || []).forEach((f) => {
       const r = out.get(f.progettoId); if (!r) return;

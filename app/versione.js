@@ -4,6 +4,19 @@
 (function (root) {
   'use strict';
   const VERSIONI = [
+    { numero: '0.17.0', data: '2026-12-30', novita: [
+      'Puoi togliere un movimento della banca: in Movimenti premi "Togli il movimento". Se ricarichi lo stesso file non rientra.',
+      'Doppioni: a volte la banca cambia il testo o la data di un movimento e l\'app lo prendeva per nuovo. Ora ti avvisa quando importi il file e ti mostra le coppie sospette in Movimenti.',
+      'Note di credito: colleghi la nota alla fattura che storna. La fattura mostra quanto resta da pagare e, se l\'avevi già saldata, quanto ti devono rimborsare.',
+      'Un pagamento per più fatture: metti la spunta sulle fatture e scegli il movimento. Se hai pagato di più o di meno, l\'app ti dice di quanto.',
+      'Differenze: vedi le fatture pagate in parte o in più del dovuto. Puoi accettare la differenza, oppure usare l\'avanzo per un\'altra fattura.',
+      'Conto dell\'IVA: in Fatture scegli "IVA", poi se versi ogni mese o ogni tre mesi. L\'app stima quanto tenere da parte ed entro quando versarlo.'] },
+    { numero: '0.16.0', data: '2026-12-30', novita: [
+      'Notule: in Fatture premi "Aggiungi una notula" per prestazioni occasionali e diritti d\'autore. Scrivi il compenso e l\'app calcola ritenuta e importo da pagare, senza IVA. Ogni tipo ha la sua voce.',
+      'Conto delle ritenute: in Fatture scegli "Ritenute". Vedi quanto versare con l\'F24 per ogni mese di pagamento, diviso tra occasionali, diritto d\'autore e professionisti, e segni i mesi già versati.',
+      'Nello stesso conto trovi le ritenute che i clienti hanno trattenuto a te. L\'Excel dell\'anno ha un foglio Ritenute.'] },
+    { numero: '0.15.2', data: '2026-12-29', novita: [
+      'Voci e regole ha un menu in alto: scegli tra Regole, Voci e Progetti senza scorrere tutta la pagina.'] },
     { numero: '0.15.1', data: '2026-12-29', novita: [
       'Corretto: molte carte di credito scrivono le spese in positivo e l\'app le prendeva per entrate. Ora se ne accorge quando importi il file e propone di invertire i segni.',
       'Se hai già importato una carta con i segni sbagliati, premi "Inverti i segni" accanto a quell\'importazione. Le voci scelte a mano restano.',

@@ -127,6 +127,21 @@
   const modFatture = () => root.Fatture || (typeof module !== 'undefined' && module.exports ? require('./fatture.js') : null);
   const soldi = (n) => n.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' }) + ' €';
   const dataIt = (d) => `${d.slice(8)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+  const nomeDoc = (f) => `la ${f.notula ? 'notula' : 'fattura'} ${f.numero ? f.numero + ' ' : ''}di ${f.controparte}`;
+  /* Quante ritenute risultano dai pagamenti del mese prima, da aggiungere alla scadenza dell'F24. */
+  function ritenuteDelMese(stato, data) {
+    const R = root.Ritenute || (typeof module !== 'undefined' && module.exports ? require('./ritenute.js') : null);
+    const x = R && (stato.fatture || []).length && R.daVersare(stato).find((y) => y.mese === piuMesi(data.slice(0, 7), -1));
+    return x && x.resta > 0 ? `. Da fatture e notule: ${soldi(x.resta)}` : '';
+  }
+  /* Lo stesso per l'IVA, se la periodicità scelta nel conto IVA è quella della scadenza. */
+  function ivaDelPeriodo(stato, tipo, data) {
+    const I = root.Iva || (typeof module !== 'undefined' && module.exports ? require('./iva.js') : null);
+    if (!I || I.scelte(stato).periodo !== tipo) return '';
+    const x = [Number(data.slice(0, 4)), data.slice(0, 4) - 1].flatMap((a) => I.conto(stato, String(a)).righe).find((r) => r.scadenza === primoLavorativo(data));
+    return x && x.resta > 0 ? `. Stima dalle fatture: ${soldi(x.resta)}` : '';
+  }
+  const ANNOTA = { ritenute: ritenuteDelMese, ivaMensile: (s, d) => ivaDelPeriodo(s, 'mensile', d), ivaTrimestrale: (s, d) => ivaDelPeriodo(s, 'trimestrale', d) };
   function fattureInScadenza(stato, oggi, fino) {
     const F = modFatture(); if (!F || !(stato.fatture || []).length) return [];
     const out = [];
@@ -138,14 +153,14 @@
         const tot = scadute.reduce((t, x) => t + x.p.residuo, 0);
         out.push({
           id: 'fatture-scadute-' + dir, tipo: 'operativo', fattura: true, scheda: 'fatture', azione: 'Apri', filtroFatture: { direzione: dir, stato: 'scadute' },
-          nome: scadute.length === 1 ? `${verbo} la fattura ${scadute[0].f.numero} di ${scadute[0].f.controparte}` : `${verbo} ${scadute.length} fatture scadute`,
+          nome: scadute.length === 1 ? `${verbo} ${nomeDoc(scadute[0].f)}` : `${verbo} ${scadute.length} fatture scadute`,
           dettaglio: `${soldi(Math.round(tot * 100) / 100)} da ${inf}${scadute.length > 1 ? `, la prima scaduta il ${dataIt(scadute[0].f.scadenza)}` : ''}`,
           data: scadute[0].f.scadenza,
         });
       }
       aperte.filter((x) => x.f.scadenza >= oggi && x.f.scadenza <= fino).forEach(({ f, p }) => out.push({
-        id: 'fattura-' + f.id, tipo: 'operativo', fattura: true, scheda: 'fatture', azione: 'Apri', filtroFatture: { direzione: dir, stato: 'aperte', testo: f.numero },
-        nome: `${verbo} la fattura ${f.numero} di ${f.controparte}`, dettaglio: `${soldi(p.residuo)} da ${inf}`, data: f.scadenza,
+        id: 'fattura-' + f.id, tipo: 'operativo', fattura: true, scheda: 'fatture', azione: 'Apri', filtroFatture: { direzione: dir, stato: 'aperte', testo: f.numero || f.controparte },
+        nome: `${verbo} ${nomeDoc(f)}`, dettaglio: `${soldi(p.residuo)} da ${inf}`, data: f.scadenza,
       }));
     });
     return out;
@@ -170,7 +185,7 @@
       for (let a = Number(dal.slice(0, 4)); a <= Number(fino.slice(0, 4)); a++) {
         f.date(a).forEach(([data, dettaglio]) => {
           const x = f.fissa ? data : primoLavorativo(data);
-          if (x >= dal && x <= fino) metti({ id: f.id, tipo: 'fiscale', nome: f.nome, dettaglio, data: x });
+          if (x >= dal && x <= fino) metti({ id: f.id, tipo: 'fiscale', nome: f.nome, dettaglio: dettaglio + (ANNOTA[f.id] ? ANNOTA[f.id](stato, data) : ''), data: x });
         });
       }
     });

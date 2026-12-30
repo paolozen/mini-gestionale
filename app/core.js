@@ -173,6 +173,54 @@
     });
     return { daAggiungere, doppioni };
   }
+  /* La banca a volte cambia il testo o sposta di qualche giorno la data dello stesso movimento, che così sembra nuovo.
+     Le parole comuni a tutti i movimenti non dicono se si somigliano. */
+  const PAROLE_BANCA = new Set('bonifico bonif favore vostro vostra disposizione disposto pagamento pagam pos carta sepa addebito accredito operazione oper data ora del per con ordine beneficiario ordinante causale presso sdd cbill euro eur importo commissioni contabile italia instant istantaneo'.split(' '));
+  const paroleDi = (t) => new Set(norm(t).replace(/[^a-z0-9à-ù]+/g, ' ').split(' ').filter((w) => w.length >= 3 && !PAROLE_BANCA.has(w) && !/^\d+$/.test(w)));
+  function simili(a, b) {
+    const x = paroleDi(a), y = paroleDi(b), min = Math.min(x.size, y.size);
+    return min > 0 && [...x].filter((w) => y.has(w)).length / min >= 0.6;
+  }
+  const GIORNI_DOPPIONE = 4;
+  const giorniFra = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400000;
+  const vicini = (a, b) => Math.min(giorniFra(a.data, b.data), giorniFra(dataContabile(a), dataContabile(b)), giorniFra(a.data, dataContabile(b)), giorniFra(dataContabile(a), b.data)) <= GIORNI_DOPPIONE;
+  /* Tra i movimenti da importare, quelli che forse ci sono già con un altro testo o un'altra data. Contano solo quelli
+     che il file non contiene uguali: altrimenti sono due spese diverse.
+     simile: la descrizione coincide in gran parte e la data cade nel periodo del file, quindi è quasi certo. */
+  function sospettiDoppioni(stato, contoId, nuovi) {
+    if (!nuovi.length) return [];
+    const { daAggiungere } = separaDoppioni(stato.movimenti, contoId, nuovi), date = nuovi.map((m) => m.data).sort(), da = date[0], a = date[date.length - 1];
+    const restano = separaDoppioni(nuovi.map((m) => ({ ...m, contoId })), contoId, stato.movimenti.filter((m) => m.contoId === contoId)).daAggiungere, dentro = (m) => m.data >= da && m.data <= a;
+    const out = [];
+    [true, false].forEach((conTesto) => daAggiungere.forEach((m) => {
+      if (out.some((x) => x.nuovo === m)) return;
+      const i = restano.findIndex((x) => x.importo === m.importo && vicini(x, m) && (!conTesto || (dentro(x) && simili(x.descrizione, m.descrizione))));
+      if (i >= 0) out.push({ nuovo: m, presente: restano.splice(i, 1)[0], simile: conTesto });
+    }));
+    return out;
+  }
+  /* Coppie già registrate che sembrano lo stesso movimento importato due volte. Quelle segnate "non è un doppione" non tornano. */
+  function doppioniPresenti(stato) {
+    const casse = new Set(stato.conti.filter((c) => c.tipo === 'cassa').map((c) => c.id)), gruppi = new Map(), out = [], presi = new Set();
+    stato.movimenti.filter((m) => !casse.has(m.contoId)).forEach((m) => { const k = m.contoId + '|' + m.importo.toFixed(2); gruppi.set(k, (gruppi.get(k) || []).concat(m)); });
+    gruppi.forEach((g) => g.forEach((a, i) => g.slice(i + 1).forEach((b) => {
+      if (a.importazione === b.importazione || presi.has(a.id) || presi.has(b.id) || (b.nonDoppione || []).includes(a.id) || (a.nonDoppione || []).includes(b.id)) return;
+      if (a.data === b.data && norm(a.descrizione) === norm(b.descrizione)) return; // uguali in tutto: il file ne conteneva davvero due
+      if (vicini(a, b) && simili(a.descrizione, b.descrizione)) { presi.add(a.id); presi.add(b.id); out.push([a, b]); }
+    })));
+    return out;
+  }
+  const nonDoppioni = (a, b) => { a.nonDoppione = [...(a.nonDoppione || []), b.id]; };
+  /* Toglie un movimento. Resta memoria di com'era: ricaricando lo stesso file non rientra. */
+  function togliMovimento(stato, id) {
+    const m = stato.movimenti.find((x) => x.id === id); if (!m) return null;
+    stato.movimenti = stato.movimenti.filter((x) => x !== m);
+    stato.movimentiTolti = [...(stato.movimentiTolti || []), { contoId: m.contoId, data: m.data, importo: m.importo, descrizione: m.descrizione }];
+    return m;
+  }
+  /* I movimenti di un file che chi usa l'app aveva tolto. */
+  const giaTolti = (stato, contoId, nuovi) => separaDoppioni(stato.movimentiTolti || [], contoId, separaDoppioni(stato.movimenti, contoId, nuovi).daAggiungere).doppioni;
+  const dimenticaTolti = (stato, contoId, movs) => { const k = new Set(movs.map((m) => chiave(contoId, m))); stato.movimentiTolti = (stato.movimentiTolti || []).filter((m) => !k.has(chiave(m.contoId, m))); };
 
   // ---------- regole ----------
   function regolaVale(regola, mov) {
@@ -531,7 +579,7 @@
   }
   const INCASSI_BANCO = 'Incassi al banco (corrispettivi)';
   const PERSONALE_ETS = ['Stipendi netti', 'Collaboratori (co.co.co. e occasionali)', 'Ritenute', 'Contributi INPS', 'INAIL', 'TFR', 'Rimborsi spese'];
-  const SERVIZI_ETS = ['Docenti e professionisti', 'Commercialista e consulenti', 'Software e servizi online', 'Pubblicità e promozione', 'Utenze e telefono', 'Assicurazioni', 'Viaggi, vitto e alloggio', 'Commissioni di incasso'];
+  const SERVIZI_ETS = ['Docenti e professionisti', 'Commercialista e consulenti', 'Software e servizi online', 'Pubblicità e promozione', 'Utenze e telefono', 'Assicurazioni', 'Viaggi, vitto e alloggio', 'Commissioni di incasso', 'Diritti d\'autore'];
   const AFFITTI_ETS = ['Sede', 'Sale e spazi per le attività', 'Attrezzature', 'Licenze'];
   const MATERIALI_ETS = ['Materiali per le attività', 'Cancelleria', 'Libri e pubblicazioni', 'Attrezzature di poco valore'];
   const PRESTAZIONI_ETS = ['Corsi', 'Ritiri e residenziali', 'Incontri ed eventi', 'Libri e materiali'];
@@ -550,7 +598,7 @@
       R2: ['Contributi pubblici', 'Progetti europei', 'Contributi privati'],
       R3: ['Interessi attivi|C16', 'Rimborsi e indennizzi', 'Affitti attivi'],
       C1: ['Merci da rivendere', 'Materie prime e componenti', 'Materiale di consumo e cancelleria'],
-      C2: ['Collaboratori e professionisti', 'Lavorazioni esterne', 'Compensi agli amministratori', 'Trasporti e spedizioni', 'Manutenzioni', 'Assicurazioni', 'Formazione'],
+      C2: ['Collaboratori e professionisti', 'Lavorazioni esterne', 'Compensi agli amministratori', 'Trasporti e spedizioni', 'Manutenzioni', 'Assicurazioni', 'Formazione', 'Prestazioni occasionali', 'Diritti d\'autore'],
       C3: ['Commercialista', 'Consulente del lavoro', 'Legale e notaio', 'Consulenza tecnica'],
       C4: ['Affitto|B8', 'Luce, acqua e gas|B7', 'Telefono e internet|B7', 'Spese condominiali e pulizie|B7'],
       C5: ['Gestionali e contabilità', 'Servizi cloud e licenze', 'Sito e domini'],
@@ -857,7 +905,7 @@
 
   const Core = {
     uid, round2, norm, pulisci, parseDate, parseAmount, parseCSV, leggiFile,
-    trovaIntestazione, mappaturaAutomatica, costruisciMovimenti, separaDoppioni,
+    trovaIntestazione, mappaturaAutomatica, costruisciMovimenti, separaDoppioni, sospettiDoppioni, doppioniPresenti, nonDoppioni, togliMovimento, giaTolti, dimenticaTolti,
     madreDi, sottovoci, nomeVoce, bilancio, aggiungiSottovoce, togliVoce, aggiungiSottovociPronte, vociSocietaMancanti, aggiungiVociSocieta, modelloDi, aggiungiRegola, cambiaVoceRegola,
     addebitiDaRiconoscere, speseInPositivo, giaConSegnoOpposto, cartePositive, preparaCassa, scriviInCassa, registroCassa, elencoCassa,
     regolaVale, applicaRegole, suggerisciParola, testoGenerico, versoOpposto, movimentiEffettivi, saldi, riepilogoAnno,

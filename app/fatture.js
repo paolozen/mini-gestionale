@@ -43,14 +43,19 @@
       const iva = round2(riepiloghi.reduce((s, r) => s + numero(valore(r, 'Imposta')), 0));
       const totaleDoc = valore(gen, 'ImportoTotaleDocumento');
       const totale = totaleDoc !== '' ? round2(numero(totaleDoc)) : round2(imponibile + iva);
-      const ritenuta = blocchi(gen, 'DatiRitenuta').reduce((s, r) => s + numero(valore(r, 'ImportoRitenuta')), 0);
+      const trattenute = blocchi(gen, 'DatiRitenuta'), sommaR = (x) => x.reduce((s, r) => s + numero(valore(r, 'ImportoRitenuta')), 0);
+      const ritenuta = sommaR(trattenute);
+      // RT01 e RT02 sono ritenute d'acconto; da RT03 in poi contributi (INPS, Enasarco, Enpam)
+      const contributiTrattenuti = round2(sommaR(trattenute.filter((r) => /^RT0[3-9]$/.test(valore(r, 'TipoRitenuta')))));
       const pagamenti = blocchi(corpo, 'DettaglioPagamento');
       const daPagareXML = pagamenti.reduce((s, p) => s + numero(valore(p, 'ImportoPagamento')), 0);
       const scadenze = pagamenti.map((p) => valore(p, 'DataScadenzaPagamento')).filter(Boolean).sort();
       return {
         tipoDoc: valore(gen, 'TipoDocumento'), numero: valore(gen, 'Numero'), data: valore(gen, 'Data'),
-        cedente, cessionario, imponibile, iva, totale, ritenuta: round2(ritenuta),
+        cedente, cessionario, imponibile, iva, totale, ritenuta: round2(ritenuta), contributiTrattenuti,
         daPagare: daPagareXML ? round2(daPagareXML) : round2(totale - ritenuta),
+        scissione: riepiloghi.some((r) => valore(r, 'EsigibilitaIVA') === 'S'), // l'IVA la versa il cliente (enti pubblici)
+        riferimenti: [...blocchi(corpo, 'DatiFattureCollegate').map((x) => valore(x, 'IdDocumento')), ...blocchi(gen, 'DatiFatturaRettificata').map((x) => valore(x, 'NumeroFR'))].filter(Boolean),
         scadenza: scadenze[0] || '', causale: blocchi(gen, 'Causale').map((c) => decodifica(c).trim()).join(' '),
       };
     });
@@ -133,6 +138,9 @@
       daPagare: dati.daPagare != null && dati.daPagare !== '' ? round2(Number(dati.daPagare)) : round2(totale - ritenuta),
       scadenza: dati.scadenza || '', voceId: dati.voceId || null, file: dati.file || '', nota: dati.nota || '',
       origine: dati.origine || 'manuale', importazione: dati.importazione || null, movimenti: [],
+      ...(dati.scissione ? { scissione: true } : {}), ...((dati.riferimenti || []).length ? { riferimenti: dati.riferimenti } : {}),
+      ...(dati.contributiTrattenuti ? { contributiTrattenuti: dati.contributiTrattenuti } : {}),
+      ...(dati.notula ? { notula: dati.notula, bollo: round2(Number(dati.bollo) || 0) } : {}), // vedi ritenute.js
     };
   }
   /* Importa le fatture lette dagli XML. sceltaDirezione serve solo se l'azienda non ha ancora la partita IVA. */
@@ -153,6 +161,7 @@
       f.voceId = voceSuggerita(stato, f);
       stato.fatture.push(f); esito.aggiunte++;
     });
+    esito.storni = collegaNote(stato);
     if (esito.aggiunte) { stato.importazioniFatture = stato.importazioniFatture || []; stato.importazioniFatture.push({ id: impId, quando: new Date().toISOString(), aggiunte: esito.aggiunte }); }
     return esito;
   }
@@ -165,29 +174,127 @@
   function annullaImportazione(stato, impId) {
     const via = new Set(stato.fatture.filter((f) => f.importazione === impId).map((f) => f.id));
     stato.fatture.filter((f) => via.has(f.id)).forEach((f) => [...f.movimenti].forEach((id) => separa(stato, f, id)));
-    stato.fatture = stato.fatture.filter((f) => !via.has(f.id));
+    stato.fatture = stato.fatture.filter((f) => !via.has(f.id)); sciogliStorni(stato);
     stato.importazioniFatture = (stato.importazioniFatture || []).filter((i) => i.id !== impId);
     return via.size;
   }
   function togliFattura(stato, f) {
     [...f.movimenti].forEach((id) => separa(stato, f, id));
-    stato.fatture = stato.fatture.filter((x) => x.id !== f.id);
+    stato.fatture = stato.fatture.filter((x) => x.id !== f.id); sciogliStorni(stato);
   }
 
   // ---------- pagamenti e incassi ----------
   /* Segno del movimento atteso: una fattura ricevuta si paga (uscita), una nota di credito ricevuta si incassa. */
   const segnoAtteso = (f) => (f.direzione === 'ricevuta' ? -1 : 1) * (NOTE_CREDITO.includes(f.tipoDoc) ? -1 : 1);
   function statoPagamento(stato, f, oggi) {
-    const movs = f.movimenti.map((id) => stato.movimenti.find((m) => m.id === id)).filter(Boolean);
-    const saldato = round2(movs.reduce((s, m) => s + m.importo * segnoAtteso(f), 0));
-    const residuo = round2(f.daPagare - saldato);
-    const ultimo = movs.map((m) => C.dataContabile(m)).sort().pop() || '';
-    let st = residuo <= 0.005 ? 'saldata' : saldato > 0 ? 'parziale' : 'aperta';
+    const movs = suoi(stato, f), proprio = round2(movs.reduce((s, m) => s + importoDi(f, m) * segnoAtteso(f), 0));
+    const ultima = (x) => x.map((m) => C.dataContabile(m)).sort().pop() || '';
+    // una nota collegata non è più un conto a sé: la differenza si legge sulla fattura che storna
+    const madre = f.stornaId && stato.fatture.find((x) => x.id === f.stornaId);
+    if (madre) return { movimenti: movs, saldato: proprio, residuo: 0, stato: 'saldata', scaduta: false, data: ultima(movs), storna: madre, storno: 0, note: [], inPiu: 0 };
+    const note = noteDi(stato, f), storno = round2(note.reduce((s, n) => s + n.daPagare, 0));
+    const rimborsato = round2(note.reduce((s, n) => s + suoi(stato, n).reduce((t, m) => t + importoDi(n, m) * segnoAtteso(n), 0), 0));
+    const saldato = round2(proprio - rimborsato), resto = round2(f.daPagare - storno - saldato);
+    // differenza accettata (abbuono, arrotondamento): vale finché i conti restano quelli
+    const accettata = f.differenzaOk != null && Math.abs(f.differenzaOk - resto) < 0.005, residuo = accettata ? 0 : resto;
+    const st = residuo <= 0.005 ? 'saldata' : saldato > 0 ? 'parziale' : 'aperta';
     const scaduta = st !== 'saldata' && f.scadenza && oggi && f.scadenza < oggi;
-    return { movimenti: movs, saldato, residuo, stato: st, scaduta: !!scaduta, data: ultimo };
+    return {
+      movimenti: movs, saldato, residuo, stato: st, scaduta: !!scaduta, data: ultima(movs.concat(...note.map((n) => suoi(stato, n)))),
+      storno, note, rimborsato, inPiu: residuo < -0.005 ? round2(-residuo) : 0, accettata: accettata ? resto : 0,
+    };
+  }
+  const suoi = (stato, f) => f.movimenti.map((id) => stato.movimenti.find((m) => m.id === id)).filter(Boolean);
+  /* Quanto di un movimento vale per questo documento. Di solito tutto; se paga più documenti, la parte scritta in "importi". */
+  const importoDi = (f, m) => (f.importi && f.importi[m.id] != null ? f.importi[m.id] : m.importo);
+  const condiviso = (f, movId) => !!f && !!f.importi && f.importi[movId] != null;
+  const documentiDi = (stato, movId) => (stato.fatture || []).concat(stato.buste || []).filter((f) => f.movimenti.includes(movId));
+
+  // ---------- note di credito ----------
+  const eNota = (f) => NOTE_CREDITO.includes(f.tipoDoc);
+  const noteDi = (stato, f) => (eNota(f) || f.mese ? [] : (stato.fatture || []).filter((n) => n.stornaId === f.id));
+  const stessaControparte = (a, b) => (soloCifre(a.idFiscale) && soloCifre(b.idFiscale) ? soloCifre(a.idFiscale) === soloCifre(b.idFiscale) : norm(a.controparte) === norm(b.controparte));
+  /* Fatture che una nota di credito può stornare: stessa controparte, stesso verso, non successive. Prima quelle citate nella nota,
+     poi quelle abbastanza grandi, poi le più vicine. */
+  const nDoc = (s) => norm(s).replace(/[^a-z0-9]/g, '').replace(/^0+/, '');
+  function stornabili(stato, nota) {
+    const citate = (nota.riferimenti || []).map(nDoc), punti = (f) => (citate.includes(nDoc(f.numero)) ? 2 : 0) + (f.totale >= nota.totale - 0.005 ? 1 : 0);
+    return (stato.fatture || []).filter((f) => !eNota(f) && f.direzione === nota.direzione && f.data <= nota.data && stessaControparte(f, nota))
+      .sort((a, b) => punti(b) - punti(a) || b.data.localeCompare(a.data));
+  }
+  function collegaNota(stato, nota, f) {
+    nota.stornaId = f.id; delete nota.scollegata; delete f.differenzaOk;
+    if (f.voceId && !nota.voceId) cambiaVoce(stato, nota, f.voceId); // il rimborso riduce la stessa spesa, o lo stesso ricavo
+    if (f.progettoId && !nota.progettoId) { nota.progettoId = f.progettoId; suoi(stato, nota).forEach((m) => { if (!m.parti) m.progettoId = f.progettoId; }); }
+  }
+  function scollegaNota(nota) { delete nota.stornaId; nota.scollegata = true; }
+  /* Collega da sola solo le note che citano il numero di una fattura della stessa controparte, se ce n'è una sola. */
+  function collegaNote(stato) {
+    let n = 0;
+    (stato.fatture || []).filter((x) => eNota(x) && !x.stornaId && !x.scollegata && (x.riferimenti || []).length).forEach((nota) => {
+      const c = stornabili(stato, nota).filter((f) => nota.riferimenti.some((r) => nDoc(r) === nDoc(f.numero)));
+      if (c.length === 1) { collegaNota(stato, nota, c[0]); n++; }
+    });
+    return n;
+  }
+  function sciogliStorni(stato) { const ci = new Set(stato.fatture.map((f) => f.id)); stato.fatture.forEach((f) => { if (f.stornaId && !ci.has(f.stornaId)) delete f.stornaId; }); }
+
+  // ---------- un pagamento per più documenti ----------
+  /* Quanto resta di un movimento, tolto ciò che paga già altri documenti: zero se uno lo usa tutto. */
+  function libero(stato, m, tranne) {
+    const docs = documentiDi(stato, m.id).filter((f) => f !== tranne);
+    return docs.some((f) => !condiviso(f, m.id)) ? 0 : round2(m.importo - docs.reduce((s, f) => s + f.importi[m.id], 0));
+  }
+  const residuoCon = (stato, docs) => round2(docs.reduce((s, f) => s + statoPagamento(stato, f).residuo * segnoAtteso(f), 0));
+  /* Movimenti che possono pagare insieme i documenti scelti. diff: quanto si è pagato in più (positivo) o in meno (negativo). */
+  function candidatiInsieme(stato, docs) {
+    const tot = residuoCon(stato, docs), verso = Math.sign(tot), prima = docs.map((f) => f.data).sort()[0];
+    return stato.movimenti.filter((m) => Math.sign(m.importo) === verso && !interno(stato, m)).map((m) => ({ m, disponibile: libero(stato, m) })).filter((x) => Math.sign(x.disponibile) === verso)
+      .map((x) => ({ ...x, diff: round2(Math.abs(x.disponibile) - Math.abs(tot)), nome: docs.some((f) => nomeNelMovimento(f, x.m)), dist: giorni(prima, C.dataContabile(x.m)) }))
+      .filter((x) => x.dist >= -ANTICIPO && x.dist <= 365 && (Math.abs(x.diff) < 0.005 || (x.nome && Math.abs(x.diff) <= Math.abs(tot) * 0.5)))
+      .sort((a, b) => (Math.abs(a.diff) < 0.005 ? 0 : 1) - (Math.abs(b.diff) < 0.005 ? 0 : 1) || b.nome - a.nome || Math.abs(a.diff) - Math.abs(b.diff) || Math.abs(a.dist) - Math.abs(b.dist));
+  }
+  /* Divide il movimento tra i documenti, dal più vecchio. Quello che manca, o che avanza, resta sull'ultimo. */
+  function abbinaInsieme(stato, docs, movId) {
+    const m = stato.movimenti.find((x) => x.id === movId), s = Math.sign(m.importo);
+    // prima i documenti che vanno nel verso opposto (una nota di credito compensata): aumentano quello che c'è da distribuire
+    const fila = docs.slice().sort((a, b) => (segnoAtteso(a) === s ? 1 : 0) - (segnoAtteso(b) === s ? 1 : 0) || a.data.localeCompare(b.data) || a.numero.localeCompare(b.numero, 'it', { numeric: true }));
+    let resta = libero(stato, m);
+    fila.forEach((f, i) => {
+      const serve = round2(statoPagamento(stato, f).residuo * segnoAtteso(f)), ultimo = i === fila.length - 1;
+      const quota = ultimo ? resta : segnoAtteso(f) !== s ? serve : s * Math.min(Math.abs(serve), Math.max(0, resta * s));
+      resta = round2(resta - quota);
+      if (Math.abs(quota) < 0.005) return; // il pagamento non è bastato per arrivare fin qui
+      f.importi = { ...(f.importi || {}), [movId]: round2(quota) };
+      if (!f.movimenti.includes(movId)) f.movimenti.push(movId);
+      if (f.separati) f.separati = f.separati.filter((id) => id !== movId);
+      delete f.differenzaOk;
+    });
+    allinea(stato, m);
+  }
+  /* Una fattura pagata in più con un movimento solo: ne tiene quanto serve e libera il resto per altre fatture. */
+  function liberaAvanzo(stato, f) {
+    const { inPiu } = statoPagamento(stato, f), m = suoi(stato, f).filter((x) => Math.sign(x.importo) === segnoAtteso(f) && Math.abs(importoDi(f, x)) > inPiu).pop();
+    if (!inPiu || !m) return null;
+    f.importi = { ...(f.importi || {}), [m.id]: round2(importoDi(f, m) - inPiu * segnoAtteso(f)) };
+    allinea(stato, m); return m;
+  }
+  /* Voci e progetti di un movimento che paga più documenti: una parte per ogni combinazione. Le scelte a mano restano. */
+  function allinea(stato, m) {
+    const docs = documentiDi(stato, m.id).filter((f) => condiviso(f, m.id));
+    if (!docs.length || (m.origine === 'manuale') || interno(stato, m)) return;
+    delete m.parti; m.progettoId = null;
+    if (docs.some((f) => !f.voceId)) { if (m.origine === 'fattura' || m.voceId === C.VOCE_DIVISA) { m.voceId = null; m.origine = null; C.applicaRegole(stato); } return; }
+    const resto = round2(m.importo - docs.reduce((s, f) => s + f.importi[m.id], 0)), parti = [];
+    docs.forEach((f, i) => {
+      const importo = round2(f.importi[m.id] + (i === docs.length - 1 ? resto : 0)), pr = f.progettoId || '';
+      const p = parti.find((x) => x.voceId === f.voceId && x.progettoId === pr);
+      if (p) { p.importo = round2(p.importo + importo); p.nota += `, ${f.numero}`; } else parti.push({ voceId: f.voceId, importo, nota: f.numero, progettoId: pr });
+    });
+    m.origine = 'fattura';
+    if (parti.length === 1) { m.voceId = parti[0].voceId; m.progettoId = parti[0].progettoId || null; } else { m.voceId = C.VOCE_DIVISA; m.parti = parti; }
   }
   const giorni = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
-  const occupati = (stato, tranne) => new Set((stato.fatture || []).concat(stato.buste || []).filter((f) => f !== tranne).flatMap((f) => f.movimenti));
   const PAROLE_VUOTE = new Set(['srl', 's.r.l.', 'spa', 's.p.a.', 'snc', 'sas', 'ltd', 'inc', 'gmbh', 'società', 'societa', 'studio', 'della', 'delle', 'degli', 'italia', 'italy']);
   const paroleNome = (nome) => norm(nome).replace(/[^a-z0-9à-ù ]/g, ' ').split(' ').filter((w) => w.length >= 4 && !PAROLE_VUOTE.has(w));
   const nomeNelMovimento = (f, m) => { const d = norm(m.descrizione); return paroleNome(f.controparte).some((w) => d.includes(w)); };
@@ -198,20 +305,33 @@
      Prima della data della fattura valgono solo se c'è il nome della controparte. dist conta dalla data contabile,
      vicino dalla più vicina tra quella e la data della spesa (con la carta l'addebito arriva settimane dopo). */
   function candidati(stato, f, tutti = false) {
-    const { residuo } = statoPagamento(stato, f);
-    const usati = occupati(stato, f), segno = segnoAtteso(f);
+    const p = statoPagamento(stato, f), segno = segnoAtteso(f);
+    // con uno storno il pagamento può essere quello dell'intera fattura, fatto prima della nota; la nota aspetta il suo rimborso
+    const attesi = p.storna ? [round2(f.daPagare - p.saldato)] : p.storno && !f.movimenti.length ? [p.residuo, f.daPagare] : [p.residuo];
+    const altri = new Map(); (stato.fatture || []).concat(stato.buste || []).filter((x) => x !== f).forEach((x) => x.movimenti.forEach((id) => altri.set(id, (altri.get(id) || 0) + (condiviso(x, id) ? x.importi[id] : NaN))));
+    const resta = (m) => (altri.has(m.id) ? round2(m.importo - altri.get(m.id)) : m.importo);
     return stato.movimenti
-      .filter((m) => !usati.has(m.id) && !f.movimenti.includes(m.id) && Math.sign(m.importo) === segno && (tutti || !interno(stato, m)))
+      .filter((m) => Math.sign(resta(m)) === segno && !f.movimenti.includes(m.id) && Math.sign(m.importo) === segno && (tutti || !interno(stato, m)))
       .map((m) => {
         const dist = f.data ? giorni(f.data, C.dataContabile(m)) : 0, spesa = f.data ? giorni(f.data, m.data) : 0;
-        return { m, importoUguale: Math.abs(Math.abs(m.importo) - residuo) < 0.005, nome: nomeNelMovimento(f, m), dist, vicino: Math.min(Math.abs(dist), Math.abs(spesa)) };
+        const disponibile = resta(m), scarto = attesi.map((x) => round2(Math.abs(disponibile) - x)).sort((a, b) => Math.abs(a) - Math.abs(b))[0];
+        return { m, disponibile, diff: scarto, importoUguale: Math.abs(scarto) < 0.005, nome: nomeNelMovimento(f, m), dist, vicino: Math.min(Math.abs(dist), Math.abs(spesa)) };
       })
       .filter((c) => tutti ? c.dist >= -60 && c.dist <= 365 : c.importoUguale && c.dist >= (c.nome ? -ANTICIPO : 0) && c.dist <= 240)
       .sort((a, b) => (b.importoUguale - a.importoUguale) || (b.nome - a.nome) || (a.vicino - b.vicino));
   }
+  /* Importi diversi ma vicini, con il nome della controparte: 105 euro pagati per una fattura da 100. */
+  const quasiUguali = (stato, f) => candidati(stato, f, true).filter((c) => c.nome && !c.importoUguale && !interno(stato, c.m) && c.dist >= -ANTICIPO && c.dist <= 120 && Math.abs(c.diff) <= Math.max(10, f.daPagare * 0.2)).sort((a, b) => Math.abs(a.diff) - Math.abs(b.diff));
   function abbina(stato, f, movId) {
     if (f.movimenti.includes(movId)) return;
-    f.movimenti.push(movId);
+    const altri = documentiDi(stato, movId), mov = stato.movimenti.find((x) => x.id === movId);
+    if (altri.length && mov) { // il movimento paga già altri documenti: qui vale solo quello che ne resta
+      const resta = libero(stato, mov); if (!resta) return;
+      f.importi = { ...(f.importi || {}), [movId]: resta }; f.movimenti.push(movId); delete f.differenzaOk;
+      if (f.separati) f.separati = f.separati.filter((id) => id !== movId);
+      return allinea(stato, mov);
+    }
+    f.movimenti.push(movId); delete f.differenzaOk;
     if (f.separati) f.separati = f.separati.filter((id) => id !== movId);
     const m = stato.movimenti.find((x) => x.id === movId);
     // la voce della fattura passa al movimento, salvo scelte fatte a mano; se la fattura non ce l'ha, la prende dal movimento
@@ -236,17 +356,21 @@
     });
   }
   function separa(stato, f, movId) {
-    f.movimenti = f.movimenti.filter((id) => id !== movId);
+    const era = condiviso(f, movId);
+    f.movimenti = f.movimenti.filter((id) => id !== movId); delete f.differenzaOk;
+    if (era) { delete f.importi[movId]; if (!Object.keys(f.importi).length) delete f.importi; }
     if (f.voceDa === movId) { f.voceId = null; delete f.voceDa; }
     if (f.progettoDa === movId) { f.progettoId = null; delete f.progettoDa; }
     f.separati = [...(f.separati || []).filter((id) => id !== movId), movId]; // l'abbinamento automatico non lo ripropone
     const m = stato.movimenti.find((x) => x.id === movId);
-    if (m && m.origine === 'fattura') { m.voceId = null; m.origine = null; C.applicaRegole(stato); }
+    if (m && era && documentiDi(stato, movId).length) return allinea(stato, m); // gli altri documenti restano abbinati
+    if (m && m.origine === 'fattura') { delete m.parti; m.voceId = null; m.origine = null; C.applicaRegole(stato); }
   }
   function cambiaVoce(stato, f, voceId) {
     f.voceId = voceId || null; delete f.voceDa;
     f.movimenti.forEach((id) => {
       const m = stato.movimenti.find((x) => x.id === id);
+      if (m && condiviso(f, id)) return allinea(stato, m);
       if (m && m.origine !== 'manuale' && !interno(stato, m)) { m.voceId = f.voceId; m.origine = f.voceId ? 'fattura' : null; }
     });
     if (!f.voceId) C.applicaRegole(stato);
@@ -257,7 +381,11 @@
      Con soloNome l'ultimo caso non vale: serve quando l'abbinamento parte da solo, senza che nessuno l'abbia chiesto. */
   const RIDOSSO = 5, STACCO = 7; // giorni
   function abbinaAutomatico(stato, { soloNome = false } = {}) {
-    const aperte = (stato.fatture || []).filter((f) => statoPagamento(stato, f).stato === 'aperta');
+    return giro(stato, (stato.fatture || []).filter((f) => statoPagamento(stato, f).stato === 'aperta'), soloNome)
+      // poi i rimborsi delle note collegate, se la fattura risulta pagata in più
+      + giro(stato, (stato.fatture || []).filter((n) => { const p = n.stornaId && !n.movimenti.length && statoPagamento(stato, n); return p && p.storna && statoPagamento(stato, p.storna).inPiu > 0; }), soloNome);
+  }
+  function giro(stato, aperte, soloNome) {
     const scelte = new Map(), possibili = new Map();
     aperte.forEach((f) => {
       const c = candidati(stato, f).filter((x) => !(f.separati || []).includes(x.m.id));
@@ -314,12 +442,21 @@
     if (conto && conto.mappatura) conto.mappatura.mappa.inverti = !C.speseInPositivo(movs);
     return { invertiti: movs.length, abbinate: abbinaAutomatico(stato, { soloNome: true }), daRivedere: movs.filter((m) => C.quote(m).some((q) => C.versoOpposto(voci.get(q.voceId), m.importo))).length };
   }
+  /* Fatture pagate in parte o in più del dovuto: i conti da guardare. */
+  function sbilanci(stato) {
+    const x = (stato.fatture || []).map((f) => ({ f, p: statoPagamento(stato, f) })), meno = x.filter(({ p }) => p.stato === 'parziale'), piu = x.filter(({ p }) => p.inPiu > 0);
+    const tot = (a, k) => round2(a.reduce((s, { p }) => s + p[k], 0));
+    return { quante: meno.length + piu.length, meno: tot(meno, 'residuo'), piu: tot(piu, 'inPiu') };
+  }
+  const haSbilancio = (p) => p.stato === 'parziale' || p.inPiu > 0;
+  function accettaDifferenza(stato, f) { const p = statoPagamento(stato, f); if (haSbilancio(p)) f.differenzaOk = p.residuo; }
   function riepilogo(stato, oggi) {
     const r = { ricevuta: { aperte: 0, residuo: 0, scadute: 0, residuoScaduto: 0 }, emessa: { aperte: 0, residuo: 0, scadute: 0, residuoScaduto: 0 } };
     (stato.fatture || []).forEach((f) => {
       const p = statoPagamento(stato, f, oggi); if (p.stato === 'saldata') return;
       const x = r[f.direzione], importo = NOTE_CREDITO.includes(f.tipoDoc) ? -p.residuo : p.residuo; // una nota di credito riduce il totale
-      x.aperte++; x.residuo = round2(x.residuo + importo);
+      if (!eNota(f)) x.aperte++;
+      x.residuo = round2(x.residuo + importo);
       if (p.scaduta) { x.scadute++; x.residuoScaduto = round2(x.residuoScaduto + importo); }
     });
     return r;
@@ -329,7 +466,8 @@
 
   const Fatture = {
     leggiXML, estraiDaP7M, testiDaFile, direzione, nuovaFattura, importaFatture, annullaImportazione, togliFattura,
-    statoPagamento, candidati, abbina, separa, cambiaVoce, aggiornaVoci, abbinaAutomatico, invertiSegni, proposteInEuro, riepilogo, fatturaDelMovimento, segnoAtteso, chiaveFattura, NOTE_CREDITO,
+    statoPagamento, candidati, abbina, separa, cambiaVoce, aggiornaVoci, abbinaAutomatico, invertiSegni, proposteInEuro, riepilogo, fatturaDelMovimento, segnoAtteso,
+    importoDi, condiviso, documentiDi, eNota, noteDi, stornabili, collegaNota, scollegaNota, collegaNote, sciogliStorni, libero, residuoCon, candidatiInsieme, abbinaInsieme, liberaAvanzo, allinea, quasiUguali, sbilanci, haSbilancio, accettaDifferenza, chiaveFattura, NOTE_CREDITO,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Fatture;
   else root.Fatture = Fatture;
