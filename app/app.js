@@ -2332,8 +2332,8 @@
   }
   function disegnaProgetti() {
     stato.progetti = stato.progetti || [];
-    $('#contenuto').innerHTML = `<div id="prElenco"></div>${stato.progetti.length ? pannelloPersonaleProgetti() : ''}`;
-    disegnaElencoProgetti(); collegaPersonaleProgetti();
+    $('#contenuto').innerHTML = `<div id="prElenco"></div>${stato.progetti.length ? pannelloPersonaleProgetti() + '<div id="tsPannello"></div>' : ''}`;
+    disegnaElencoProgetti(); collegaPersonaleProgetti(); disegnaTimesheet();
   }
   // a parte: scrivendo le percentuali cambiano i conti qui sopra, senza toccare i campi in cui si scrive
   function disegnaElencoProgetti() {
@@ -2376,6 +2376,7 @@
       <h3>Movimenti, fatture aperte e personale</h3>
       ${righe.length ? `<div class="tabella-scorre"><table class="compatta"><thead><tr><th>Data</th><th>Tipo</th><th>Descrizione</th><th>Voce</th><th class="num">Importo €</th></tr></thead><tbody>${righe.slice(0, 200).map((x) => `<tr><td>${dataIt(x.data)}</td><td class="piccolo">${x.tipo}</td><td class="desc" title="${esc(x.descrizione)}">${esc(x.descrizione)}${x.fattura && x.movimentato != null ? `<div class="tenue piccolo">fattura ${esc(x.fattura)}</div>` : ''}</td><td class="piccolo">${esc(x.voce)}</td><td class="num ${x.importo < 0 ? 'neg' : 'pos'}">${euro(x.importo)}</td></tr>`).join('')}</tbody></table></div>${righe.length > 200 ? '<p class="tenue piccolo">Mostro le ultime 200 righe: le trovi tutte nell\'Excel.</p>' : ''}` : '<p class="tenue">Ancora niente di attribuito a questo progetto.</p>'}`;
   }
+  const rigaWP = (w) => `<div class="modulo ts-wp"><input type="text" class="prWp" data-wp="${esc(w.id)}" value="${esc(w.nome)}" size="36" aria-label="Nome del work package" placeholder="es. WP1 Coordinamento"></div>`;
   function moduloPerProgetto() {
     const p = moduloProgetto, num = (n) => (n ? String(n).replace('.', ',') : '');
     return `<div class="scelte-scadenze" id="moduloProgetto"><h3>${p.id ? 'Modifica il progetto' : 'Aggiungi un progetto'}</h3>
@@ -2385,6 +2386,13 @@
       <div class="modulo" style="margin-top:10px"><label class="campo" for="pr_budget">Budget dei costi €<input type="text" id="pr_budget" value="${num(p.budget)}" size="12" inputmode="decimal" placeholder="facoltativo"></label>
         <label class="campo"><span>&nbsp;</span><span><input type="checkbox" id="pr_finanziato" ${p.finanziato ? 'checked' : ''}> riceve un contributo</span></label>
         <label class="campo" for="pr_contributo">Contributo previsto €<input type="text" id="pr_contributo" value="${num(p.contributo)}" size="12" inputmode="decimal" ${p.finanziato ? '' : 'disabled'}></label></div>
+      <details class="ts-dati" ${p.acronimo || p.codice || p.cup || p.responsabile || (p.wp || []).length ? 'open' : ''}><summary>Dati per il timesheet</summary>
+        <div class="modulo"><label class="campo" for="pr_acronimo">Acronimo<input type="text" id="pr_acronimo" value="${esc(p.acronimo)}" size="12"></label>
+          <label class="campo" for="pr_codice">Codice del progetto<input type="text" id="pr_codice" value="${esc(p.codice)}" size="18"></label>
+          <label class="campo" for="pr_cup">CUP, se previsto<input type="text" id="pr_cup" value="${esc(p.cup)}" size="18"></label>
+          <label class="campo" for="pr_responsabile">Chi controfirma i fogli<input type="text" id="pr_responsabile" value="${esc(p.responsabile)}" size="24"></label></div>
+        <h3>Work package</h3><p class="tenue piccolo">Le parti in cui è diviso il progetto. Se non ne ha, lascia vuoto.</p>
+        <div id="pr_wpElenco">${((p.wp || []).length ? p.wp : [{}]).map(rigaWP).join('')}</div><button class="pulsante piccolo" id="prWpAltro">Aggiungi un work package</button></details>
       <div class="modulo" style="margin-top:12px"><button class="pulsante primario" id="prSalva">${p.id ? 'Salva' : 'Aggiungi'}</button><button class="pulsante" id="prAnnulla">Annulla</button></div></div>`;
   }
   function pannelloPersonaleProgetti() {
@@ -2420,10 +2428,11 @@
         }
         salva(); disegna(); avviso(p.chiuso ? `${p.nome} è chiuso: non compare più nei menu.` : `${p.nome} è di nuovo aperto.`);
       };
-      if ($('#prTogli')) $('#prTogli').onclick = () => { if (!confirm(`Tolgo il progetto ${p.nome}?`)) return; P.togli(stato, p.id); progettoAperto = null; moduloProgetto = null; salva(); disegna(); };
+      if ($('#prTogli')) $('#prTogli').onclick = () => { if (!confirm(`Tolgo il progetto ${p.nome}?`)) return; if (!P.togli(stato, p.id)) return errore('Il progetto ha già spese, entrate o ore: puoi chiuderlo, non toglierlo.'); progettoAperto = null; moduloProgetto = null; salva(); disegna(); };
     }
     if (moduloProgetto) {
       $('#pr_finanziato').onchange = (e) => { $('#pr_contributo').disabled = !e.target.checked; if (e.target.checked) $('#pr_contributo').focus(); };
+      $('#prWpAltro').onclick = () => { $('#pr_wpElenco').insertAdjacentHTML('beforeend', rigaWP({})); [...$$('.prWp')].pop().focus(); };
       $('#prAnnulla').onclick = () => { moduloProgetto = null; disegna(); };
       $('#prSalva').onclick = () => {
         const importi = {};
@@ -2433,8 +2442,9 @@
           importi[k] = v;
         }
         const nuovo = !moduloProgetto.id;
-        const esito = P.salvaProgetto(stato, { id: moduloProgetto.id, nome: $('#pr_nome').value, cliente: $('#pr_cliente').value, inizio: $('#pr_inizio').value, fine: $('#pr_fine').value, finanziato: $('#pr_finanziato').checked, ...importi });
-        if (esito.errore) return errore(esito.errore, $('#pr_' + esito.campo));
+        const esito = P.salvaProgetto(stato, { id: moduloProgetto.id, nome: $('#pr_nome').value, cliente: $('#pr_cliente').value, inizio: $('#pr_inizio').value, fine: $('#pr_fine').value, finanziato: $('#pr_finanziato').checked, ...importi,
+          acronimo: $('#pr_acronimo').value, codice: $('#pr_codice').value, cup: $('#pr_cup').value, responsabile: $('#pr_responsabile').value, wp: [...$$('.prWp')].map((i) => ({ id: i.dataset.wp, nome: i.value })) });
+        if (esito.errore) return errore(esito.errore, esito.campo === 'wp' ? [...$$('.prWp')].find((i) => i.dataset.wp && !i.value.trim()) : $('#pr_' + esito.campo));
         moduloProgetto = null; salva(); disegna(); avviso(nuovo ? `Progetto aggiunto: ora puoi attribuirgli spese ed entrate.` : 'Progetto aggiornato.');
       };
     }
@@ -2469,6 +2479,156 @@
     conti.forEach((r, i) => foglio([...r.righe.map((x) => ({ Data: dataIt(x.data), Tipo: x.tipo, Descrizione: x.descrizione, Fattura: x.fattura, Voce: x.voce, 'Movimento €': x.movimentato, 'Importo nel progetto €': x.importo, Nota: x.nota })),
       { Data: '', Tipo: '', Descrizione: 'Risultato, senza le fatture ancora aperte', Fattura: '', Voce: '', 'Movimento €': null, 'Importo nel progetto €': r.risultato, Nota: '' }], [11, 13, 60, 30, 36, 13, 22, 34], nomi[i]));
     X.writeFile(fogli, `${stato.azienda.nome} - ${conti.length === 1 ? 'progetto ' + nomi[0] : 'progetti'}.xlsx`);
+  }
+
+  // ---------- timesheet dei progetti ----------
+  const T = window.Timesheet, TITOLO = document.title;
+  let tsPersona = '', tsMese = '', tsProgetto = '';
+  let moduloPersona = null; // null chiuso, {} nuova, oppure la persona da modificare
+  const ore = (n) => String(n).replace('.', ',');
+  const sigla = (p) => p.acronimo || p.nome;
+  function mesiTimesheet() {
+    const ora = oggiISO().slice(0, 7), prima = [...stato.progetti.map((p) => (p.inizio || '').slice(0, 7)), ...(stato.timesheet || []).map((f) => f.mese), `${Number(ora.slice(0, 4)) - 1}${ora.slice(4)}`].filter((m) => m && m <= ora).sort()[0];
+    const mesi = []; for (let [a, m] = prima.split('-').map(Number); `${a}-${String(m).padStart(2, '0')}` <= ora; m === 12 ? (a++, m = 1) : m++) mesi.push(`${a}-${String(m).padStart(2, '0')}`);
+    return mesi.reverse();
+  }
+  function disegnaTimesheet() {
+    const dove = $('#tsPannello'); if (!dove) return;
+    const persone = T.persone(stato).slice().sort((a, b) => a.nome.localeCompare(b.nome, 'it')), mesi = mesiTimesheet();
+    if (!persone.some((p) => p.id === tsPersona)) tsPersona = persone.length ? persone[0].id : '';
+    if (!mesi.includes(tsMese)) tsMese = mesi[0];
+    const f = tsPersona && T.foglio(stato, tsPersona, tsMese), usati = new Set(f ? Object.values(f.giorni).flatMap((g) => Object.keys(g.ore).map((k) => k.split('/')[0])) : []);
+    // un progetto chiuso resta nei mesi in cui ha avuto ore
+    const progetti = stato.progetti.filter((p) => !p.chiuso || usati.has(p.id)).sort((a, b) => a.nome.localeCompare(b.nome, 'it'));
+    if (!progetti.some((p) => p.id === tsProgetto)) tsProgetto = (progetti.find((p) => p.finanziato) || progetti[0] || { id: '' }).id;
+    const pronto = tsPersona && tsProgetto;
+    dove.innerHTML = `<div class="pannello"><div class="testa-adempimenti"><h2>Timesheet</h2><div class="modulo"><button class="pulsante" id="tsNuova">Aggiungi una persona</button>${tsPersona ? '<button class="pulsante" id="tsModifica">Modifica la persona</button>' : ''}</div></div>
+      <p class="tenue piccolo">Un foglio al mese per persona, con le ore di ogni giorno. Lo stampi, si firma e poi blocchi il mese. Le ore non cambiano le percentuali del personale qui sopra.</p>
+      ${moduloPersona ? moduloPerPersona() : ''}
+      ${!persone.length ? (moduloPersona ? '' : '<p class="tenue">Comincia aggiungendo le persone che lavorano ai progetti. Non servono le buste paga.</p>') : !progetti.length ? '<p class="tenue">Tutti i progetti sono chiusi.</p>' : `
+      <div class="modulo ts-scelte"><label>Persona <select id="tsPersona">${persone.map((p) => `<option value="${p.id}" ${p.id === tsPersona ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select></label>
+        <label>Mese <select id="tsMese">${mesi.map((m) => `<option value="${m}" ${m === tsMese ? 'selected' : ''}>${esc(B.nomeMese(m))}</option>`).join('')}</select></label>
+        <label>Progetto <select id="tsProgetto">${progetti.map((p) => `<option value="${p.id}" ${p.id === tsProgetto ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select></label></div>
+      <div class="modulo ts-azioni"><button class="pulsante primario" id="tsStampa">Stampa o salva in PDF</button><button class="pulsante" id="tsExcel">Esporta in Excel</button>${f && f.firmato ? '<button class="pulsante" id="tsRiapri">Riapri il mese</button>' : '<button class="pulsante" id="tsFirma">Segna come firmato</button>'}</div>
+      <div id="tsStato"></div>${grigliaTimesheet()}`}</div>`;
+    collegaTimesheet(pronto);
+  }
+  function moduloPerPersona() {
+    const p = moduloPersona, n = (x, d) => ore(x == null ? d : x);
+    return `<div class="scelte-scadenze" id="moduloPersona"><h3>${p.id ? 'Modifica la persona' : 'Aggiungi una persona'}</h3>
+      <div class="modulo"><label class="campo" for="pe_nome">Nome e cognome<input type="text" id="pe_nome" value="${esc(p.nome)}" size="26"></label>
+        <label class="campo" for="pe_ruolo">Ruolo (facoltativo)<input type="text" id="pe_ruolo" value="${esc(p.ruolo)}" size="22"></label>
+        <label class="campo" for="pe_rapporto">Contratto (facoltativo)<input type="text" id="pe_rapporto" value="${esc(p.rapporto)}" size="22" placeholder="es. tempo indeterminato"></label></div>
+      <div class="modulo" style="margin-top:10px"><label class="campo" for="pe_ore">Ore di una giornata a tempo pieno<input type="text" id="pe_ore" value="${n(p.oreGiorno, 8)}" size="6" inputmode="decimal"></label>
+        <label class="campo" for="pe_partTime">Orario %<input type="text" id="pe_partTime" value="${n(p.partTime, 100)}" size="6" inputmode="decimal"></label></div>
+      <p class="tenue piccolo">Tempo pieno = 100, metà tempo = 50. Anche per chi è part-time scrivi le ore di una giornata intera: servono a convertire le ore in giorni. Usa 8, oppure l'orario del contratto, con lo stesso criterio per tutte le persone con lo stesso contratto.</p>
+      <div class="modulo" style="margin-top:12px"><button class="pulsante primario" id="peSalva">${p.id ? 'Salva' : 'Aggiungi'}</button><button class="pulsante" id="peAnnulla">Annulla</button>${p.id ? '<button class="pulsante pericolo" id="peTogli">Togli</button>' : ''}</div></div>`;
+  }
+  function grigliaTimesheet() {
+    const v = T.vista(stato, tsPersona, tsMese, tsProgetto), fermo = v.firmato ? 'disabled' : '';
+    const campo = (r, tipo, valore, nome, wp = '') => `<td class="num"><input type="text" inputmode="decimal" size="4" class="tsOre" data-tipo="${tipo}" data-wp="${wp}" value="${valore ? ore(valore) : ''}" aria-label="${esc(nome)}, ${r.giorno} ${r.settimana}" ${fermo}></td>`;
+    return `<div class="tabella-scorre ts-griglia" tabindex="0" role="region" aria-label="Ore del mese"><table class="compatta"><thead><tr><th>Giorno</th>${v.colonne.map((c) => `<th class="num">${esc(c.nome)}</th>`).join('')}<th>Attività svolta sul progetto</th><th class="num">Altri progetti</th><th class="num">Altre attività</th><th class="num">Assenze</th><th class="num">Totale</th></tr></thead><tbody>
+      ${v.righe.map((r) => `<tr data-giorno="${r.giorno}" class="${r.libero ? 'ts-libero' : ''}"><td>${r.giorno} ${r.settimana}${r.festa ? `<div class="tenue piccolo">${esc(r.festa)}</div>` : ''}</td>${v.colonne.map((c, i) => campo(r, 'progetto', r.ore[i], c.nome, c.id)).join('')}
+        <td><input type="text" class="tsNota" value="${esc(r.nota)}" aria-label="Attività svolta, ${r.giorno} ${r.settimana}" ${fermo}></td><td class="num" data-ts="altriProgetti">${r.altriProgetti ? ore(r.altriProgetti) : ''}</td>${campo(r, 'altre', r.altre, 'Altre attività')}${campo(r, 'assenze', r.assenze, 'Assenze')}<td class="num" data-ts="totale">${r.totale ? ore(r.totale) : ''}</td></tr>`).join('')}
+      </tbody><tfoot><tr class="totale"><td>Totale</td>${v.colonne.map((_, i) => `<td class="num" data-tot="${i}"></td>`).join('')}<td data-tot="giorni"></td><td class="num" data-tot="altriProgetti"></td><td class="num" data-tot="altre"></td><td class="num" data-tot="assenze"></td><td class="num" data-tot="totale"></td></tr></tfoot></table></div>
+      <p class="tenue piccolo">Scrivi 2,5 oppure 2:30. Con Invio passi al giorno dopo. Il motivo dell'assenza non serve: il foglio va a chi controlla il progetto. Non è segnata la festa del patrono.</p>`;
+  }
+  // totali, controlli e pulsanti: si aggiornano mentre si scrive, senza toccare i campi
+  function aggiornaTimesheet() {
+    const v = T.vista(stato, tsPersona, tsMese, tsProgetto), { errori, avvisi } = T.controlli(stato, tsPersona, tsMese, oggiISO()), scrivi = (s, n) => { $(`#tsPannello ${s}`).textContent = n; };
+    v.righe.forEach((r) => ['altriProgetti', 'totale'].forEach((k) => scrivi(`tr[data-giorno="${r.giorno}"] [data-ts=${k}]`, r[k] ? ore(r[k]) : '')));
+    v.totali.ore.forEach((n, i) => scrivi(`[data-tot="${i}"]`, ore(n))); ['altriProgetti', 'altre', 'assenze', 'totale'].forEach((k) => scrivi(`[data-tot=${k}]`, ore(v.totali[k])));
+    scrivi('[data-tot=giorni]', `Sul progetto ${ore(v.totali.progetto)} ore = ${ore(v.giorniEq)} giorni`);
+    const ultimo = v.storia[v.storia.length - 1], vuoto = errori.some((e) => e.tipo === 'vuoto');
+    $('#tsStato').innerHTML = `${v.firmato ? `<p class="aiuto"><b>Firmato</b>, bloccato il ${dataIt(v.firmato)}. Per correggere le ore devi riaprirlo e far firmare di nuovo i fogli.</p>` : ''}
+      ${ultimo && !v.firmato ? `<p class="aiuto">Riaperto il ${dataIt(ultimo.riaperto)}: era stato firmato il ${dataIt(ultimo.firmato)}. I fogli già firmati non valgono più.</p>` : ''}
+      ${!v.firmato && !vuoto && errori.length + avvisi.length ? `<h3>Da controllare</h3><ul>${errori.map((e) => `<li class="piccolo ko">${esc(e.testo)}</li>`).join('')}${avvisi.map((e) => `<li class="piccolo">${esc(e.testo)}</li>`).join('')}</ul>` : ''}`;
+  }
+  function collegaTimesheet(pronto) {
+    const apri = (x) => { moduloPersona = x; disegnaTimesheet(); $('#pe_nome').focus(); };
+    $('#tsNuova').onclick = () => apri({});
+    if ($('#tsModifica')) $('#tsModifica').onclick = () => apri({ ...T.persona(stato, tsPersona) });
+    if (moduloPersona) {
+      $('#peAnnulla').onclick = () => { moduloPersona = null; disegnaTimesheet(); };
+      $('#peSalva').onclick = () => {
+        const n = (id) => { const x = Number($(id).value.replace('%', '').replace(',', '.').trim() || NaN); return x; };
+        const esito = T.salvaPersona(stato, { id: moduloPersona.id, nome: $('#pe_nome').value, ruolo: $('#pe_ruolo').value, rapporto: $('#pe_rapporto').value, oreGiorno: n('#pe_ore'), partTime: n('#pe_partTime') });
+        if (esito.errore) return errore(esito.errore, $('#pe_' + esito.campo));
+        tsPersona = esito.persona.id; moduloPersona = null; salva(); disegnaTimesheet();
+      };
+      if ($('#peTogli')) $('#peTogli').onclick = () => {
+        if (!confirm(`Tolgo ${moduloPersona.nome} dal timesheet?`)) return;
+        if (!T.togliPersona(stato, moduloPersona.id)) return errore('Ha già delle ore: resta in elenco, così i suoi fogli non si perdono.');
+        moduloPersona = null; tsPersona = ''; salva(); disegnaTimesheet();
+      };
+    }
+    if (!pronto) return;
+    const adesso = () => ({ v: T.vista(stato, tsPersona, tsMese, tsProgetto), ...T.controlli(stato, tsPersona, tsMese, oggiISO()) });
+    // i pulsanti non si ridisegnano né si spengono: uscendo da un campo con un clic, il clic si perderebbe
+    const conOre = (fai) => () => { const { v, errori } = adesso(); if (!v.totali.progetto) return errore('Scrivi prima le ore su questo progetto.'); fai(v, errori); };
+    $('#tsStampa').onclick = conOre(stampaTimesheet); $('#tsExcel').onclick = conOre(esportaTimesheet);
+    if ($('#tsFirma')) $('#tsFirma').onclick = () => {
+      const { v, errori, avvisi } = adesso();
+      if (errori.length) return errore(errori[0].testo);
+      if (!confirm(`Hai i fogli di ${v.persona.nome} per ${B.nomeMese(tsMese)} firmati, uno per ogni progetto?\n\n${avvisi.length ? `Restano cose da controllare: ${avvisi.length}.\n\n` : ''}Il mese si blocca per tutti i progetti.`)) return;
+      T.firma(stato, tsPersona, tsMese, oggiISO()); salva(); disegnaTimesheet(); avviso(`${B.nomeMese(tsMese)} di ${v.persona.nome} è bloccato.`);
+    };
+    if ($('#tsRiapri')) $('#tsRiapri').onclick = () => {
+      if (!confirm('Riapro il mese? I fogli già firmati non varranno più, per nessun progetto. La riapertura resta scritta.')) return;
+      T.riapri(stato, tsPersona, tsMese, oggiISO()); salva(); disegnaTimesheet();
+    };
+    [['#tsPersona', (x) => { tsPersona = x; }], ['#tsMese', (x) => { tsMese = x; }], ['#tsProgetto', (x) => { tsProgetto = x; }]].forEach(([id, cambia]) => { $(id).onchange = (e) => { cambia(e.target.value); disegnaTimesheet(); $(id).focus(); }; });
+    $$('#tsPannello .tsOre, #tsPannello .tsNota').forEach((i) => {
+      const giorno = Number(i.closest('tr').dataset.giorno);
+      let buono = i.value;
+      i.onchange = () => {
+        const nota = i.classList.contains('tsNota'), v = nota ? i.value : T.leggiOre(i.value);
+        if (v == null) return setTimeout(() => { if (!i.isConnected) return; i.value = buono; errore('Scrivi le ore di quel giorno, per esempio 2,5 oppure 2:30.', i); });
+        const guaio = T.scrivi(stato, tsPersona, tsMese, giorno, nota ? { tipo: 'nota', progettoId: tsProgetto } : { tipo: i.dataset.tipo, progettoId: tsProgetto, wpId: i.dataset.wp }, v);
+        if (guaio) return errore(guaio);
+        if (!nota) i.value = v ? ore(v) : '';
+        buono = i.value; if (!errore.salvataggio) chiudiErrore(); salva(); aggiornaTimesheet();
+      };
+      i.onkeydown = (e) => {
+        const passo = e.key === 'Enter' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0; if (!passo) return;
+        const riga = i.closest('tr'), altra = passo > 0 ? riga.nextElementSibling : riga.previousElementSibling; e.preventDefault();
+        if (!altra) return i.blur();
+        const x = altra.querySelectorAll('input')[[...riga.querySelectorAll('input')].indexOf(i)]; x.focus(); x.select();
+      };
+    });
+    aggiornaTimesheet();
+  }
+  function intestazioneTimesheet(v) {
+    const p = v.progetto, chi = v.persona;
+    return [['Beneficiario', stato.azienda.nome], ['Progetto', p.acronimo && p.acronimo !== p.nome ? `${p.acronimo} - ${p.nome}` : p.nome], ['Codice progetto', p.codice], ['CUP', p.cup], ['Ente finanziatore', p.cliente],
+      ['Persona', chi.nome], ['Ruolo', chi.ruolo], ['Contratto', [chi.rapporto, chi.partTime === 100 ? 'tempo pieno' : `part-time ${ore(chi.partTime)}%`].filter(Boolean).join(', ')], ['Mese', B.nomeMese(v.mese)]].filter(([, x]) => x);
+  }
+  const conversione = (v) => `Un giorno-equivalente vale ${ore(v.persona.oreGiorno)} ore. Il valore mensile non è arrotondato al mezzo giorno.`;
+  function stampaTimesheet(v, errori) {
+    const gravi = errori.filter((e) => e.tipo !== 'mese'); if (gravi.length) return errore(gravi[0].testo);
+    const n = (x) => (x ? ore(x) : ''), t = v.totali, bozza = errori.length > 0;
+    $('#foglio').innerHTML = `<div class="foglio-ore ${v.colonne.length > 5 ? 'largo' : ''}"><h1>Timesheet mensile${bozza ? ' - BOZZA, mese non concluso' : ''}</h1>
+      <dl>${intestazioneTimesheet(v).map(([k, x]) => `<div><dt>${k}</dt><dd>${esc(x)}</dd></div>`).join('')}</dl>
+      <table><thead><tr><th>Giorno</th>${v.colonne.map((c) => `<th class="num">${esc(c.nome)}</th>`).join('')}<th class="attivita">Attività svolta sul progetto</th><th class="num">Altri progetti</th><th class="num">Altre attività</th><th class="num">Assenze</th><th class="num">Totale</th></tr></thead>
+      <tbody>${v.righe.map((r) => `<tr class="${r.libero ? 'libero' : ''}"><td>${r.giorno} ${r.settimana}</td>${r.ore.map((x) => `<td class="num">${n(x)}</td>`).join('')}<td class="attivita">${esc(r.nota)}</td><td class="num">${n(r.altriProgetti)}</td><td class="num">${n(r.altre)}</td><td class="num">${n(r.assenze)}</td><td class="num">${n(r.totale)}</td></tr>`).join('')}
+      <tr class="totale"><td>Totale ore</td>${t.ore.map((x) => `<td class="num">${ore(x)}</td>`).join('')}<td class="attivita"></td>${['altriProgetti', 'altre', 'assenze', 'totale'].map((k) => `<td class="num">${ore(t[k])}</td>`).join('')}</tr></tbody></table>
+      <div class="chiusura"><p><b>Ore sul progetto: ${ore(t.progetto)}</b> &nbsp; <b>Giorni-equivalenti: ${ore(v.giorniEq)}</b><br>${conversione(v)}</p>
+      <div class="firme"><div>Firma di ${esc(v.persona.nome)}<span></span>Data</div><div>Firma del/la responsabile${v.progetto.responsabile ? `: ${esc(v.progetto.responsabile)}` : ''}<span></span>Data</div></div></div></div>`;
+    // il titolo della pagina diventa il nome del PDF
+    document.title = nomeTimesheet(v);
+    window.addEventListener('afterprint', () => { document.title = TITOLO; $('#foglio').replaceChildren(); }, { once: true });
+    window.print();
+  }
+  const nomeTimesheet = (v) => `Timesheet ${v.mese} - ${sigla(v.progetto)} - ${v.persona.nome}`.replace(/[\\/:*?"<>|]/g, ' ');
+  function esportaTimesheet(v) {
+    const X = window.XLSX, t = v.totali, z = (n) => n || null;
+    const righe = [['Timesheet mensile'], ...intestazioneTimesheet(v), ['Controfirma', v.progetto.responsabile || ''], [],
+      ['Giorno', '', ...v.colonne.map((c) => c.nome), 'Attività svolta sul progetto', 'Altri progetti', 'Altre attività', 'Assenze', 'Totale'],
+      ...v.righe.map((r) => [dataIt(r.data), r.settimana, ...r.ore.map(z), r.nota, z(r.altriProgetti), z(r.altre), z(r.assenze), z(r.totale)]),
+      ['Totale ore', '', ...t.ore, '', t.altriProgetti, t.altre, t.assenze, t.totale], [], ['Ore sul progetto', t.progetto], ['Giorni-equivalenti', v.giorniEq], [conversione(v)]];
+    const ws = X.utils.aoa_to_sheet(righe); ws['!cols'] = [{ wch: 20 }, { wch: 12 }, ...v.colonne.map(() => ({ wch: 16 })), { wch: 50 }, ...Array(4).fill({ wch: 13 })];
+    const fogli = X.utils.book_new(); X.utils.book_append_sheet(fogli, ws, P.nomiFogli([sigla(v.progetto)], [])[0]);
+    X.writeFile(fogli, nomeTimesheet(v) + '.xlsx');
   }
 
   // ---------- cruscotti da condividere ----------

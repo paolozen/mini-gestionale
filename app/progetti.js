@@ -12,7 +12,10 @@
   const trova = (stato, id) => tutti(stato).find((p) => p.id === id) || null;
   const perNome = (a, b) => a.nome.localeCompare(b.nome, 'it');
   const aperti = (stato) => tutti(stato).filter((p) => !p.chiuso).sort(perNome);
-  /* dati: { id?, nome, cliente, inizio, fine, budget, finanziato, contributo }. Restituisce { progetto } o { errore, campo }. */
+  // ore del timesheet su un progetto, o su un suo work package
+  const haOre = (stato, id, wpId) => (stato.timesheet || []).some((f) => Object.values(f.giorni).some((g) => Object.keys(g.ore).some((k) => (wpId ? k === `${id}/${wpId}` : k.startsWith(id + '/')))));
+  /* dati: { id?, nome, cliente, inizio, fine, budget, finanziato, contributo } e, per il timesheet, { acronimo, codice, cup, responsabile, wp: [{ id?, nome }] }.
+     I campi del timesheet non passati restano come sono. Restituisce { progetto } o { errore, campo }. */
   function salvaProgetto(stato, dati) {
     const nome = String(dati.nome || '').trim(), budget = round2(Number(dati.budget) || 0), contributo = dati.finanziato ? round2(Number(dati.contributo) || 0) : 0;
     if (!nome) return { errore: 'Scrivi il nome del progetto.', campo: 'nome' };
@@ -23,6 +26,12 @@
     if (contributo && budget && contributo > budget) return { errore: 'Il contributo supera il budget: controlla i due importi.', campo: 'contributo' };
     const campi = { nome, cliente: String(dati.cliente || '').trim(), inizio: dati.inizio || '', fine: dati.fine || '', budget, finanziato: !!dati.finanziato, contributo };
     let progetto = dati.id && trova(stato, dati.id);
+    ['acronimo', 'codice', 'cup', 'responsabile'].forEach((k) => { if (dati[k] !== undefined) campi[k] = String(dati[k] || '').trim(); });
+    if (dati.wp) {
+      campi.wp = dati.wp.map((w) => ({ id: w.id || uid(), nome: String(w.nome || '').trim() })).filter((w) => w.nome);
+      const persi = ((progetto && progetto.wp) || []).filter((w) => !campi.wp.some((x) => x.id === w.id) && haOre(stato, progetto.id, w.id));
+      if (persi.length) return { errore: `${persi[0].nome} ha ore nel timesheet: puoi cambiargli nome, ma non toglierlo.`, campo: 'wp' };
+    }
     if (progetto) Object.assign(progetto, campi);
     else { progetto = { id: uid(), ...campi, chiuso: false }; stato.progetti = tutti(stato).concat(progetto); }
     return { progetto };
@@ -31,7 +40,7 @@
   const riapri = (p) => { p.chiuso = false; delete p.chiusoIl; };
   function inUso(stato, id) {
     return stato.movimenti.some((m) => m.progettoId === id || (m.parti || []).some((q) => q.progettoId === id))
-      || (stato.fatture || []).some((f) => f.progettoId === id) || (stato.buste || []).some((b) => (b.progetti || []).some((q) => q.progettoId === id));
+      || (stato.fatture || []).some((f) => f.progettoId === id) || (stato.buste || []).some((b) => (b.progetti || []).some((q) => q.progettoId === id)) || haOre(stato, id);
   }
   function togli(stato, id) {
     if (inUso(stato, id)) return false;

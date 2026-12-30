@@ -314,3 +314,41 @@ select.rCambia { max-width: 280px; }
 
 /* progetto, sotto la voce */
 select.sProgetto { display: block; margin-top: 5px; max-width: 260px; }
+
+/* timesheet */
+.ts-scelte { margin-bottom: 12px; }
+.ts-azioni { margin: 12px 0; }
+.ts-griglia table.compatta { width: 100%; max-width: none; }
+.ts-griglia th:nth-last-child(5) { width: 45%; }
+.ts-griglia input { padding: 3px 6px; }
+.ts-griglia .tsOre { width: 58px; text-align: right; font-variant-numeric: tabular-nums; }
+.ts-griglia .tsNota { width: 100%; min-width: 260px; }
+.ts-griglia td { padding-top: 3px; padding-bottom: 3px; }
+.ts-griglia td:first-child { white-space: nowrap; }
+.ts-griglia tr.ts-libero td { background: var(--fondo); }
+.ts-griglia:focus-visible { outline: 2px solid var(--accento); outline-offset: 2px; }
+.ts-dati { margin-top: 14px; }
+.ts-dati summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
+.ts-wp { margin-bottom: 6px; }
+@page ore { size: A4 portrait; margin: 11mm 12mm; }
+@page orelargo { size: A4 landscape; margin: 10mm; }
+.foglio-ore { page: ore; font-size: 8.5pt; line-height: 1.25; color: #000; }
+.foglio-ore.largo { page: orelargo; }
+.foglio-ore h1 { font-size: 14pt; margin: 0 0 6px; }
+.foglio-ore dl { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 18px; margin: 0 0 8px; }
+.foglio-ore dl div { display: flex; gap: 6px; }
+.foglio-ore dt { color: #444; flex: 0 0 26mm; }
+.foglio-ore dd { margin: 0; font-weight: 600; }
+.foglio-ore table { width: calc(100% - 1px); border-collapse: collapse; }
+.foglio-ore thead { display: table-header-group; }
+.foglio-ore tr { break-inside: avoid; }
+.foglio-ore th, .foglio-ore td { border: 1px solid #999; padding: 1.5px 4px; text-align: left; vertical-align: top; font-size: 8pt; text-transform: none; color: #000; }
+.foglio-ore th { white-space: normal; letter-spacing: 0; }
+.foglio-ore th.num, .foglio-ore td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.foglio-ore td:first-child { white-space: nowrap; }
+.foglio-ore .attivita { width: 45%; overflow-wrap: anywhere; }
+.foglio-ore tr.libero td { background: #eee; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.foglio-ore tr.totale td { font-weight: 700; }
+.foglio-ore .chiusura { break-inside: avoid; margin-top: 8px; }
+.foglio-ore .firme { display: grid; grid-template-columns: 1fr 1fr; gap: 14mm; margin-top: 10px; }
+.foglio-ore .firme span { display: block; height: 11mm; border-bottom: 1px solid #000; margin-bottom: 5px; }

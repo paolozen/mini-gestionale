@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mini gestionale - prototipo</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%232f5d8a%22/%3E%3Ctext x=%2216%22 y=%2223%22 font-size=%2220%22 text-anchor=%22middle%22 fill=%22white%22 font-family=%22Arial%22%3E%E2%82%AC%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=0.17.0">
+<link rel="stylesheet" href="style.css?v=0.18.0">
 </head>
 <body>
 <header class="testata">
@@ -23,24 +23,25 @@
 </header>
 <h1 id="titoloPagina" class="solo-lettore"></h1>
 <main id="contenuto"></main>
-<div id="foglio"></div><!-- si vede solo in stampa: il foglio con la password delle copie -->
+<div id="foglio"></div><!-- si vede solo in stampa: la password delle copie, o il timesheet -->
 <!-- le due zone restano sempre nella pagina: i lettori di schermo annunciano solo ciò che vi si aggiunge -->
 <div class="messaggi"><div id="errore" role="alert"></div><div id="avviso" role="status"></div></div>
-<script src="vendor/xlsx.full.min.js?v=0.17.0"></script>
-<script src="core.js?v=0.17.0"></script>
-<script src="scadenze.js?v=0.17.0"></script>
-<script src="fatture.js?v=0.17.0"></script>
-<script src="buste.js?v=0.17.0"></script>
-<script src="ritenute.js?v=0.17.0"></script>
-<script src="iva.js?v=0.17.0"></script>
-<script src="progetti.js?v=0.17.0"></script>
-<script src="aiuto.js?v=0.17.0"></script>
-<script src="versione.js?v=0.17.0"></script>
-<script src="archivio.js?v=0.17.0"></script>
-<script src="scegli-voce.js?v=0.17.0"></script>
-<script src="cruscotti.js?v=0.17.0"></script>
+<script src="vendor/xlsx.full.min.js?v=0.18.0"></script>
+<script src="core.js?v=0.18.0"></script>
+<script src="scadenze.js?v=0.18.0"></script>
+<script src="fatture.js?v=0.18.0"></script>
+<script src="buste.js?v=0.18.0"></script>
+<script src="ritenute.js?v=0.18.0"></script>
+<script src="iva.js?v=0.18.0"></script>
+<script src="progetti.js?v=0.18.0"></script>
+<script src="timesheet.js?v=0.18.0"></script>
+<script src="aiuto.js?v=0.18.0"></script>
+<script src="versione.js?v=0.18.0"></script>
+<script src="archivio.js?v=0.18.0"></script>
+<script src="scegli-voce.js?v=0.18.0"></script>
+<script src="cruscotti.js?v=0.18.0"></script>
 <!-- moduli facoltativi: se il file manca, l'app funziona senza -->
-<script src="ai-pdf.js?v=0.17.0" onerror="this.remove()"></script>
-<script src="app.js?v=0.17.0"></script>
+<script src="ai-pdf.js?v=0.18.0" onerror="this.remove()"></script>
+<script src="app.js?v=0.18.0"></script>
 </body>
 </html>

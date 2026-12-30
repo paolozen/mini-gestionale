@@ -4,6 +4,11 @@
 (function (root) {
   'use strict';
   const VERSIONI = [
+    { numero: '0.18.0', data: '2026-12-30', novita: [
+      'Timesheet per i progetti finanziati: in Progetti scrivi le ore di ogni persona, giorno per giorno, divise per work package, altri progetti, altre attività e assenze. Non servono le buste paga.',
+      'Stampi il foglio del mese, o lo salvi in PDF, con lo spazio per le due firme. In fondo trovi ore e giorni-equivalenti. C\'è anche l\'Excel.',
+      'L\'app ti segnala ore fuori dalle date del progetto, giornate oltre l\'orario, lavoro nei festivi, descrizioni mancanti e più di 215 giorni in un anno.',
+      'Dopo la firma blocchi il mese. Se lo riapri per correggerlo, la riapertura resta scritta.'] },
     { numero: '0.17.0', data: '2026-12-30', novita: [
       'Puoi togliere un movimento della banca: in Movimenti premi "Togli il movimento". Se ricarichi lo stesso file non rientra.',
       'Doppioni: a volte la banca cambia il testo o la data di un movimento e l\'app lo prendeva per nuovo. Ora ti avvisa quando importi il file e ti mostra le coppie sospette in Movimenti.',

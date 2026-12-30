@@ -107,6 +107,19 @@ window.AIUTO = [
     <p><b>IVA.</b> Se recuperi l'IVA, lascia la spunta "Conta gli importi senza IVA". L'app la toglie solo quando il movimento ha la fattura abbinata. Se non la recuperi, togli la spunta.</p>
     <p><b>Chiudere un progetto.</b> In "Dettagli" premi "Chiudi il progetto". Sparisce dai menu, ma i conti restano e puoi riaprirlo.</p>
     <p class="aiuto">Le spese generali, come affitto e utenze, non si ripartiscono da sole. L'Excel non sostituisce la rendicontazione: ogni bando ha le sue regole sulle spese ammesse. Contiene anche i nomi delle persone e il loro costo.</p>`],
+  ['timesheet', 'Timesheet dei progetti', `
+    <p>Serve a dimostrare quante ore una persona ha dedicato a un progetto finanziato. Lo trovi in fondo alla scheda Progetti.</p>
+    <ol>
+      <li><b>Completa il progetto.</b> In "Dettagli" premi "Modifica" e apri "Dati per il timesheet": acronimo, codice, CUP se previsto, work package e nome di chi controfirma.</li>
+      <li><b>Aggiungi le persone.</b> Scrivi nome, ruolo e orario. Non servono le buste paga.</li>
+      <li><b>Scrivi le ore.</b> Scegli persona, mese e progetto. Se la persona lavora a più progetti, cambia progetto e continua: le ore degli altri compaiono nella colonna "Altri progetti".</li>
+      <li><b>Stampa e fai firmare.</b> A fine mese stampa un foglio per ogni progetto, o salvalo in PDF. Firmano la persona e chi la coordina, con la data vera.</li>
+      <li><b>Blocca il mese.</b> Premi "Segna come firmato". Conserva i fogli firmati: l'app non li tiene.</li>
+    </ol>
+    <p><b>Quando scrivere le ore.</b> Ogni giorno o ogni settimana, da ciò che è stato fatto davvero. L'app non le ricava dalle percentuali del personale: un foglio ricostruito non regge a un controllo.</p>
+    <p><b>Giorni-equivalenti.</b> Molti programmi europei contano i giorni. L'app divide le ore per quelle di una giornata a tempo pieno e non arrotonda. Nel rendiconto si arrotonda al mezzo giorno il totale del periodo.</p>
+    <p><b>Massimo di 215 giorni.</b> Una persona a tempo pieno non può superarli in un anno, sommando i progetti UE. L'app somma tutti i progetti con un contributo, anche quelli non europei, quindi può avvisarti prima del necessario.</p>
+    <p class="aiuto"><b>Prima di cominciare leggi le regole del tuo bando.</b> Alcuni enti impongono un modello loro: in quel caso usa questi numeri per compilarlo. Con i contributi a forfait il timesheet di solito non serve. Firmate su carta o con la firma digitale sul PDF: la spunta nell'app non vale come firma elettronica.</p>`],
   ['giroconti', 'Giroconti e carte di credito', `
     <p>Se sposti soldi da un tuo conto a un altro, usa la voce "Giroconto tra conti propri" per entrambi i movimenti. L'app li esclude da entrate e uscite.</p>
     <p>Quando aggiungi una carta di credito, l'app crea la voce "Addebito in banca della carta". Assegnala all'addebito mensile sul conto, così non conti due volte le spese della carta.</p>
