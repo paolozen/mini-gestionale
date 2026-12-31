@@ -20,6 +20,7 @@ window.AIUTO = [
     <p>In cima trovi entrate, uscite, risultato e liquidità dell'anno scelto in alto a destra. Sotto ci sono le cose da fare, con i pulsanti per aprirle.</p>
     <p><b>Il grafico</b> confronta entrate e uscite mese per mese. Passa il mouse su un mese, o raggiungilo con il tasto Tab, e sotto il grafico leggi i suoi importi.</p>
     <p><b>Entrate e uscite per voce.</b> Premi il nome di una voce per vedere i suoi movimenti. La riga "Da classificare" raccoglie quelli ancora senza voce: premila per sistemarli.</p>
+    <p><b>Spese per fornitore.</b> Premi il pulsante accanto a "Uscite per voce" per vedere quanto hai pagato a ogni fornitore nell'anno scelto, IVA compresa e meno i rimborsi. L'app prende il nome dalla fattura collegata; se manca, lo ricava dalla descrizione del movimento. Apri un fornitore per vedere i pagamenti. Se lo trovi con due nomi, scrivi in uno il nome dell'altro: l'app li unisce. F24, spese di banca e buste paga stanno in fondo, su una riga a parte.</p>
     <p><b>Mese per mese.</b> Se i dodici mesi non entrano nello schermo, scorri la tabella di lato.</p>`],
   ['adempimenti', 'Prossimi adempimenti', `
     <p>Li trovi nel Cruscotto, sotto i numeri dell'anno. Prima ci sono le cose da fare, poi le tre scadenze più urgenti. Per vedere le altre premi "Tutte le scadenze". "Riduci" richiude l'elenco.</p>

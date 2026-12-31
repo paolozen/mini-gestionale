@@ -207,6 +207,7 @@
     try { nuova = await window.showDirectoryPicker({ id: 'gestionale-copie', mode: 'readwrite' }); }
     catch (e) { if (e.name !== 'AbortError') errore('Non riesco ad aprire la scelta della cartella.'); return; }
     try {
+      if (await neiLibri(nuova)) return;
       if (await A.stessoPosto(cartella, nuova)) return errore('Qui ci sono già i dati: la copia si perderebbe insieme a loro. Scegli un posto diverso.');
       if (!(await A.permesso(nuova, true))) return errore('Senza il tuo permesso non posso scrivere in quella cartella. Riprova e accetta la richiesta del browser.');
     } catch (e) { return errore('Non riesco a usare questa cartella: scegline un\'altra.'); }
@@ -360,8 +361,14 @@
     catch (e) { if (e.name !== 'AbortError') errore('Non riesco ad aprire la scelta della cartella.'); return; }
     await collegaCartella(nuova);
   }
+  // la cartella dei libri è condivisa: i conti e le loro copie non possono starci
+  async function neiLibri(nuova) {
+    const c = LB && LB.cartella(); if (!c || !(await A.stessoPosto(c, nuova))) return false;
+    errore('Questa cartella è condivisa per i libri: chi la usa vedrebbe i conti. Scegline un\'altra.'); return true;
+  }
   async function collegaCartella(nuova) {
     try {
+      if (await neiLibri(nuova)) return;
       if (!(await A.permesso(nuova, true))) return errore('Senza il permesso di scrittura non posso salvare in quella cartella.');
       if (timerSalva) salvaOra();
       await codaFile;
@@ -522,9 +529,11 @@
   ['input', 'change'].forEach((tipo) => document.addEventListener(tipo, (e) => { if ((errore.campi || []).includes(e.target)) chiudiErrore(); }, true));
 
   // ---------- struttura ----------
+  // modulo per le librerie, facoltativo: funziona anche senza i conti, per chi usa solo i libri
+  const LB = window.Libri && window.LibriArchivio && window.LibriSchermate, libriAttivi = () => !!LB && LB.attivo();
   const SCHEDE = [
     ['cruscotto', 'Cruscotto'], ['importa', 'Importa'], ['classifica', 'Classifica'], ['movimenti', 'Movimenti'], ['cassa', 'Cassa'],
-    ['fatture', 'Fatture'], ['personale', 'Personale'], ['progetti', 'Progetti'], ['conti', 'Conti'], ['voci', 'Voci e regole'], ['dati', 'Esporta e backup'], ['aiuto', 'Aiuto'],
+    ['fatture', 'Fatture'], ['personale', 'Personale'], ['progetti', 'Progetti'], ['libri', 'Libri'], ['conti', 'Conti'], ['voci', 'Voci e regole'], ['dati', 'Esporta e backup'], ['aiuto', 'Aiuto'],
   ];
   const IMPOSTAZIONI = ['conti', 'voci', 'dati']; // si usano di rado: stanno in un menu a parte
   const haCassa = () => stato.conti.some((c) => c.tipo === 'cassa');
@@ -542,28 +551,39 @@
     mostraStatoFile();
     if (blocco) { $('#nomeAzienda').textContent = ''; $('#schede').innerHTML = ''; $('#anno').parentElement.hidden = true; return disegnaBlocco(); }
     $('#nomeAzienda').textContent = stato ? stato.azienda.nome : '';
-    if (!stato) { $('#schede').innerHTML = ''; $('#anno').parentElement.hidden = true; return scheda === 'aiuto' ? disegnaAiuto() : disegnaBenvenuto(); }
+    if (!stato) { $('#schede').innerHTML = ''; $('#anno').parentElement.hidden = true; return disegnaSenzaConti(); }
     $('#anno').parentElement.hidden = false;
     const anni = new Set(C.anniPresenti(stato).concat((stato.buste || []).map((b) => b.mese.slice(0, 4)))); anni.add(anno);
     $('#anno').innerHTML = [...anni].sort().reverse().map((a) => `<option ${a === anno ? 'selected' : ''}>${a}</option>`).join('');
     const daFare = stato.movimenti.filter((m) => !m.voceId).length;
     if (scheda === 'cassa' && !haCassa()) scheda = 'conti';
     if (scheda === 'progetti' && !stato.usaProgetti) scheda = 'cruscotto';
+    if (scheda === 'libri' && !LB) scheda = 'cruscotto';
     const pulsante = ([id, nome]) =>
       `<button data-scheda="${id}" ${id === scheda ? 'class="attiva" aria-current="page"' : ''}>${nome}${id === 'classifica' && daFare ? `<span class="conta">${daFare}<span class="solo-lettore"> da classificare</span></span>` : ''}</button>`;
-    const inImpostazioni = IMPOSTAZIONI.includes(scheda);
-    $('#schede').innerHTML = SCHEDE.filter(([id]) => (id !== 'cassa' || haCassa()) && (id !== 'progetti' || stato.usaProgetti) && !IMPOSTAZIONI.includes(id) && id !== 'aiuto').map(pulsante).join('')
+    // finché i libri non si attivano, la voce sta tra le impostazioni
+    const usate = IMPOSTAZIONI.concat(LB && !libriAttivi() ? 'libri' : []), inImpostazioni = usate.includes(scheda);
+    $('#schede').innerHTML = SCHEDE.filter(([id]) => (id !== 'cassa' || haCassa()) && (id !== 'progetti' || stato.usaProgetti) && (id !== 'libri' || LB) && !usate.includes(id) && id !== 'aiuto').map(pulsante).join('')
       + `<div class="impostazioni"><button id="apriImpostazioni" aria-expanded="false" aria-controls="menuImpostazioni"${inImpostazioni ? ' class="attiva"' : ''}>Impostazioni <span aria-hidden="true">▾</span></button>
-        <div id="menuImpostazioni" hidden>${SCHEDE.filter(([id]) => IMPOSTAZIONI.includes(id)).map(pulsante).join('')}</div></div>`
+        <div id="menuImpostazioni" hidden>${SCHEDE.filter(([id]) => usate.includes(id)).map(pulsante).join('')}</div></div>`
       + pulsante(SCHEDE.find(([id]) => id === 'aiuto'));
     $('#apriImpostazioni').onclick = () => menuImpostazioni($('#menuImpostazioni').hidden);
-    ({ cruscotto: disegnaCruscotto, movimenti: disegnaMovimenti, cassa: disegnaCassa, fatture: disegnaFatture, personale: disegnaPersonale, progetti: disegnaProgetti, importa: disegnaImporta, classifica: disegnaClassifica, conti: disegnaConti, voci: disegnaVoci, dati: disegnaDati, aiuto: disegnaAiuto })[scheda]();
-    if (scheda === 'aiuto') return;
+    ({ cruscotto: disegnaCruscotto, movimenti: disegnaMovimenti, cassa: disegnaCassa, fatture: disegnaFatture, personale: disegnaPersonale, progetti: disegnaProgetti, libri: () => LB.disegna($('#contenuto')), importa: disegnaImporta, classifica: disegnaClassifica, conti: disegnaConti, voci: disegnaVoci, dati: disegnaDati, aiuto: disegnaAiuto })[scheda]();
+    if (scheda === 'aiuto' || scheda === 'libri') return;
     // nel cruscotto, dopo la prima importazione, guida e backup sono già tra i prossimi adempimenti
     const giaDetto = scheda === 'cruscotto' && stato.movimenti.length > 0;
     if (!giaDetto) disegnaGuida();
     if (erroreFile || (!cartella && A.supportato() && !dopo)) disegnaErroreFile();
     else if (!cartella && !giaDetto) disegnaPromemoria();
+  }
+
+  // chi usa solo i libri non ha un archivio dei conti: vede la scheda Libri e l'Aiuto
+  function disegnaSenzaConti() {
+    if (scheda === 'aiuto') return disegnaAiuto();
+    if (!LB || (scheda !== 'libri' && !libriAttivi())) return disegnaBenvenuto();
+    scheda = 'libri'; $('#nomeAzienda').textContent = 'Solo libri';
+    $('#schede').innerHTML = `<button data-scheda="libri" class="attiva" aria-current="page">Libri</button><button data-scheda="aiuto">Aiuto</button>`;
+    LB.disegna($('#contenuto'));
   }
 
   function menuImpostazioni(apri) {
@@ -695,7 +715,7 @@
   }
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-scheda]');
-    if (b) { scheda = b.dataset.scheda; disegna(); window.scrollTo(0, 0); }
+    if (b) { scheda = b.dataset.scheda; vistaFornitori = false; disegna(); window.scrollTo(0, 0); }
   });
   $('#anno').addEventListener('change', (e) => { anno = e.target.value; if (stato) { stato.annoScelto = anno; salva(false); } disegna(); });
 
@@ -714,6 +734,7 @@
           <button class="pulsante primario" id="bInizia">Inizia</button>
           <button class="pulsante" data-scheda="aiuto">Leggi le istruzioni</button>
         </div>
+        ${LB ? '<p class="sotto">Lavori in libreria e non segui i conti? <button class="come-link" data-scheda="libri">Uso solo i libri</button></p>' : ''}
         <h2 class="gia-dati">Hai già dei dati?</h2>
         <div class="modulo">
           ${A.supportato() ? '<button class="pulsante" id="bCartella">Apri la cartella dei dati</button>' : ''}
@@ -914,6 +935,7 @@
       $('#contenuto').innerHTML = `<div class="pannello"><h2>Ancora nessun conto</h2><p>Aggiungi il conto in banca e gli altri conti che usi, poi importa gli estratti.</p><button class="pulsante primario" data-scheda="conti">Aggiungi i conti</button></div>`;
       return;
     }
+    if (vistaFornitori) return disegnaFornitori();
     const rep = C.riepilogoAnno(stato, anno);
     const oggi = new Date().toISOString().slice(0, 10);
     const fine = anno + '-12-31' < oggi ? anno + '-12-31' : oggi;
@@ -923,7 +945,7 @@
     $('#contenuto').innerHTML = `
       <div class="griglia g4" id="indicatori" style="margin-bottom:18px">
         <div class="indicatore"><div class="etichetta">Entrate ${anno}</div><div class="valore pos">${euro(t.entrateTotali)} €</div></div>
-        <div class="indicatore"><div class="etichetta">Uscite ${anno}</div><div class="valore neg">${euro(t.usciteTotali)} €</div></div>
+        <div class="indicatore"><div class="etichetta">Uscite ${anno}</div><div class="valore neg">${euro(t.usciteTotali)} €</div><div class="nota"><button class="come-link" data-fornitori>Spese per fornitore</button></div></div>
         <div class="indicatore"><div class="etichetta">Risultato di cassa</div><div class="valore ${t.risultato >= 0 ? 'pos' : 'neg'}">${euro(t.risultato)} €</div><div class="nota">entrate meno uscite, senza i giroconti</div></div>
         <div class="indicatore"><div class="etichetta">Liquidità al ${dataIt(fine)}</div><div class="valore">${euro(liquidita)} €</div><div class="nota">somma dei saldi dei conti</div></div>
       </div>
@@ -939,10 +961,11 @@
       </div>
       <div class="griglia g2">
         <div class="pannello"><h2>Entrate per voce</h2>${tabellaVoci(rep.righe, 'entrata', t.nonClassificateEntrate)}</div>
-        <div class="pannello"><h2>Uscite per voce</h2>${tabellaVoci(rep.righe, 'uscita', t.nonClassificateUscite)}</div>
+        <div class="pannello"><div class="testa-adempimenti"><h2>Uscite per voce</h2><button class="pulsante piccolo" data-fornitori>Spese per fornitore</button></div>${tabellaVoci(rep.righe, 'uscita', t.nonClassificateUscite)}</div>
       </div>
       <div class="pannello"><h2>Mese per mese</h2><div class="tabella-scorre mesi" tabindex="0" role="region" aria-label="Mese per mese, tabella che scorre in orizzontale">${tabellaMesi(rep)}</div></div>`;
     collegaAdempimenti(); collegaFrecce(); collegaGrafico(rep);
+    $$('[data-fornitori]').forEach((b) => (b.onclick = () => { vistaFornitori = true; Object.assign(filtriFo, { testo: '', voce: '' }); fornitoreAperto = null; disegna(); window.scrollTo(0, 0); $('#foIndietro').focus({ preventScroll: true }); }));
     $$('[data-filtra-voce]').forEach((a) => (a.onclick = (e) => {
       e.preventDefault(); Object.assign(filtri, { conto: '', mese: '', voce: a.dataset.filtraVoce, testo: '' }); scheda = 'movimenti'; disegna();
     }));
@@ -965,6 +988,104 @@
     }
     h += riga('Risultato del mese', rep.mesi.map((m) => C.round2(m.entrate - m.uscite)), 'totale');
     return h + '</tbody></table>';
+  }
+
+  // ---------- spese per fornitore ----------
+  // si apre dal Cruscotto; i conti stanno in fornitori.js
+  const Fo = window.Fornitori, SENZA_FORNITORE = '__senza';
+  let vistaFornitori = false, fornitoreAperto = null;
+  const filtriFo = { testo: '', voce: '' };
+  const nomeVoceRiga = (r) => (r.voce ? C.nomeVoce(stato, r.voce) : 'Da classificare');
+  const quota = (x, totale) => (totale > 0 && x > 0 ? (x / totale * 100).toLocaleString('it-IT', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%' : '');
+  function fornitoriFiltrati() {
+    const e = Fo.elenco(stato, anno, { voce: filtriFo.voce }), t = C.norm(filtriFo.testo);
+    const mostrati = t ? e.fornitori.filter((f) => C.norm([f.nome, ...f.righe.map((r) => r.nome)].join(' ')).includes(t)) : e.fornitori;
+    return { ...e, mostrati, senzaVisibile: !t && e.senza.righe.length > 0 };
+  }
+  function disegnaFornitori() {
+    const tutte = Fo.righe(stato, anno), usate = new Set(tutte.map((r) => (r.voce ? r.voce.id : '__nessuna')));
+    tutte.forEach((r) => { if (r.voce && r.voce.madre) usate.add(r.voce.madre); });
+    if (filtriFo.voce && !usate.has(filtriFo.voce)) filtriFo.voce = ''; // cambiando anno la voce può non esserci
+    const e = fornitoriFiltrati(), conti = new Map(stato.conti.map((c) => [c.id, c.nome]));
+    const oggi = oggiISO(), fine = anno + '-12-31' < oggi ? anno + '-12-31' : oggi;
+    const riga = (f, id, nome) => { const aperto = fornitoreAperto === id; return `<tr data-fornitore="${esc(id)}" class="${aperto ? 'aperta' : ''}">
+      <td><button class="come-freccia" data-apri-fornitore aria-expanded="${aperto}" aria-label="Pagamenti: ${esc(nome)}">${aperto ? '▾' : '▸'}</button>${esc(nome)}</td>
+      <td class="num">${f.movimenti}</td><td class="num">${euro(f.totale)}</td><td class="num">${quota(f.totale, e.totale)}</td></tr>${aperto ? `<tr class="dettaglio-fattura"><td colspan="4">${dettaglioFornitore(f, id, conti)}</td></tr>` : ''}`; };
+    const somma = C.round2(e.mostrati.reduce((s, f) => s + f.totale, 0));
+    const riepilogo = filtriFo.testo ? 'Totale dei fornitori trovati' : filtriFo.voce ? 'Totale della voce' : 'Totale uscite, come nel Cruscotto';
+    $('#contenuto').innerHTML = `
+      <p><button class="pulsante" id="foIndietro">← Torna al Cruscotto</button></p>
+      ${C.cartePositive(stato, fine).map((x) => `<div class="barra-attenzione carta-positiva"><span><b>Il saldo di ${esc(x.conto.nome)} è positivo: ${euro(x.saldo)} €.</b> Finché non lo correggi, le spese fatte con questa carta possono essere sbagliate anche qui.</span><button class="pulsante piccolo" data-scheda="conti">Vedi la causa</button></div>`).join('')}
+      <div class="pannello">
+        <div class="testa-adempimenti"><h2>Spese per fornitore nel ${anno}</h2>${e.mostrati.length || e.senzaVisibile ? '<button class="pulsante" id="foExcel">Esporta in Excel</button>' : ''}</div>
+        <p class="tenue piccolo">Quanto hai pagato, IVA compresa e meno i rimborsi. Il nome viene dalla fattura collegata o, se manca, dalla descrizione del movimento. Apri un fornitore per vedere i pagamenti o correggere il nome.</p>
+        <div class="riga-filtri">
+          <input type="search" id="foTesto" aria-label="Cerca un fornitore" placeholder="Cerca un fornitore" value="${esc(filtriFo.testo)}">
+          <select id="foVoce" aria-label="Filtra per voce"><option value="">Tutte le voci</option>${stato.voci.filter((v) => usate.has(v.id)).map((v) => `<option value="${v.id}" ${v.id === filtriFo.voce ? 'selected' : ''}>${v.madre ? '\u00a0\u00a0\u00a0\u00a0' : ''}${esc(v.codice)} ${esc(v.nome)}</option>`).join('')}${usate.has('__nessuna') ? `<option value="__nessuna" ${filtriFo.voce === '__nessuna' ? 'selected' : ''}>Da classificare</option>` : ''}</select>
+          <span class="tenue piccolo" role="status">${e.mostrati.length === 1 ? '1 fornitore' : `${e.mostrati.length} fornitori`}</span>
+        </div>
+        ${e.mostrati.length || e.senzaVisibile ? `<div class="tabella-scorre"><table class="fornitori">
+          <thead><tr><th>Fornitore</th><th class="num">Movimenti</th><th class="num">Speso €</th><th class="num">% sul totale</th></tr></thead>
+          <tbody>${e.mostrati.map((f) => riga(f, f.id, f.nome)).join('')}${e.senzaVisibile ? riga(e.senza, SENZA_FORNITORE, 'F24, banca e altre spese senza fornitore') : ''}
+          <tr class="totale"><td>${riepilogo}</td><td></td><td class="num">${euro(filtriFo.testo ? somma : e.totale)}</td><td class="num">${filtriFo.testo ? quota(somma, e.totale) : ''}</td></tr></tbody></table></div>`
+          : `<p class="tenue">${filtriFo.testo ? 'Nessun fornitore con questo nome.' : `Nessuna spesa nel ${anno}.`}</p>`}
+        <datalist id="foNomi">${[...new Set(Fo.elenco(stato, '').fornitori.map((f) => f.nome))].sort((a, b) => a.localeCompare(b)).map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist>
+      </div>`;
+    collegaFornitori(e);
+  }
+  function dettaglioFornitore(f, id, conti) {
+    const senza = id === SENZA_FORNITORE;
+    return `<table><thead><tr><th>Data</th><th>Conto</th><th>Descrizione</th><th>Voce</th><th class="num">Speso €</th>${senza ? '<th></th>' : ''}</tr></thead><tbody>${f.righe.map((r) => `<tr>
+        <td>${dataIt(C.dataContabile(r.movimento))}</td><td>${esc(conti.get(r.movimento.contoId) || '')}</td><td class="desc" title="${esc(r.movimento.descrizione)}">${esc(r.movimento.descrizione)}</td><td>${esc(nomeVoceRiga(r))}</td><td class="num">${euro(r.importo)}</td>
+        ${senza ? `<td>${r.trovata ? `<button class="pulsante piccolo" data-assegna="${esc(r.trovata)}" data-trovato="${esc(r.nome)}">Dai un fornitore</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table>
+      ${senza ? '<div id="foAssegna"></div>' : `<div class="modulo" style="margin-top:10px"><label class="campo" for="foNome">Nome del fornitore<input type="text" id="foNome" list="foNomi" size="34" value="${esc(f.nome)}"></label>
+        <button class="pulsante" id="foSalva">Salva il nome</button>${f.corretto ? '<button class="pulsante" id="foRipristina">Torna ai nomi originali</button>' : ''}</div>
+        <p class="tenue piccolo">Per unire due fornitori, scrivi qui il nome dell'altro. La scelta vale per tutti gli anni e per i prossimi movimenti.</p>`}`;
+  }
+  function collegaFornitori(e) {
+    $('#foIndietro').onclick = () => { vistaFornitori = false; disegna(); window.scrollTo(0, 0); };
+    $('#foVoce').onchange = (ev) => { filtriFo.voce = ev.target.value; disegna(); $('#foVoce').focus(); };
+    $('#foTesto').oninput = (ev) => { filtriFo.testo = ev.target.value; clearTimeout(disegnaFornitori.t); disegnaFornitori.t = setTimeout(() => { if (!$('#foTesto')) return; disegna(); const i = $('#foTesto'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
+    if ($('#foExcel')) $('#foExcel').onclick = () => esportaFornitori();
+    const rigaDi = (id) => $$('[data-fornitore]').find((x) => x.dataset.fornitore === id);
+    $$('[data-apri-fornitore]').forEach((b) => (b.onclick = () => {
+      const id = b.closest('tr').dataset.fornitore, y = window.scrollY;
+      fornitoreAperto = fornitoreAperto === id ? null : id; disegna(); window.scrollTo(0, y); $('[data-apri-fornitore]', rigaDi(id)).focus({ preventScroll: true });
+    }));
+    // dopo una correzione il fornitore può essersi spostato nell'elenco: resta aperto e in vista
+    const fatto = (id, testo) => { fornitoreAperto = id; salva(); disegna(); const r = id && rigaDi(id); if (r) { r.scrollIntoView({ block: 'nearest' }); $('[data-apri-fornitore]', r).focus({ preventScroll: true }); } avviso(testo); };
+    const invio = (campo, bottone) => { campo.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); bottone.click(); } }; };
+    const altro = (nome, id) => { const k = Fo.chiave(nome); return k !== id && Fo.elenco(stato, '').fornitori.find((f) => f.id === k); };
+    if ($('#foSalva')) {
+      const f = e.mostrati.find((x) => x.id === fornitoreAperto);
+      $('#foSalva').onclick = () => {
+        const nome = $('#foNome').value, unito = altro(nome, f.id);
+        if (unito && !confirm(`Unisco "${f.nome}" e "${unito.nome}" in un solo fornitore, in tutti gli anni?`)) return;
+        const err = Fo.rinomina(stato, f.id, nome); if (err) return errore(err, $('#foNome'));
+        fatto(Fo.chiave(nome), unito ? 'Fornitori uniti.' : 'Nome salvato.');
+      };
+      invio($('#foNome'), $('#foSalva'));
+      if ($('#foRipristina')) $('#foRipristina').onclick = () => { Fo.ripristina(stato, f.id); fatto(null, 'Sono tornati i nomi originali.'); };
+    }
+    $$('[data-assegna]').forEach((b) => (b.onclick = () => {
+      const k = b.dataset.assegna, quanti = new Set(Fo.elenco(stato, '').senza.righe.filter((r) => r.trovata === k).map((r) => r.movimento.id)).size;
+      $('#foAssegna').innerHTML = `<div class="modulo" style="margin-top:10px"><label class="campo" for="foNuovo">Fornitore per "${esc(b.dataset.trovato)}"<input type="text" id="foNuovo" list="foNomi" size="34"></label><button class="pulsante" id="foAssegnaOk">Salva</button></div>
+        <p class="tenue piccolo">${quanti === 1 ? 'Vale per questo movimento e per i prossimi con la stessa descrizione.' : `Vale per ${quanti} movimenti con la stessa descrizione, in tutti gli anni, e per i prossimi.`}</p>`;
+      $('#foNuovo').focus(); invio($('#foNuovo'), $('#foAssegnaOk'));
+      $('#foAssegnaOk').onclick = () => { const nome = $('#foNuovo').value, err = Fo.assegna(stato, k, nome); if (err) return errore(err, $('#foNuovo')); fatto(Fo.chiave(nome), 'Fornitore salvato.'); };
+    }));
+  }
+  // esporta quello che si vede: anno, voce e ricerca
+  function esportaFornitori() {
+    const X = window.XLSX, e = fornitoriFiltrati(), conti = new Map(stato.conti.map((c) => [c.id, c.nome])), fogli = X.utils.book_new();
+    const gruppi = e.mostrati.concat(e.senzaVisibile ? { ...e.senza, nome: 'Senza fornitore' } : []);
+    const ws1 = X.utils.json_to_sheet([...gruppi.map((f) => ({ Fornitore: f.nome, Movimenti: f.movimenti, 'Speso €': f.totale, '% sul totale': e.totale > 0 && f.totale > 0 ? C.round2(f.totale / e.totale * 100) : '' })),
+      { Fornitore: 'Totale', 'Speso €': C.round2(gruppi.reduce((s, f) => s + f.totale, 0)) }]);
+    ws1['!cols'] = [{ wch: 44 }, { wch: 11 }, { wch: 12 }, { wch: 12 }];
+    const ws2 = X.utils.json_to_sheet(gruppi.flatMap((f) => f.righe.map((r) => ({ Fornitore: f.nome, Data: dataIt(C.dataContabile(r.movimento)), Conto: conti.get(r.movimento.contoId), Descrizione: r.movimento.descrizione, Voce: nomeVoceRiga(r), 'Speso €': r.importo }))));
+    ws2['!cols'] = [{ wch: 44 }, { wch: 11 }, { wch: 16 }, { wch: 70 }, { wch: 40 }, { wch: 12 }];
+    X.utils.book_append_sheet(fogli, ws1, 'Fornitori'); X.utils.book_append_sheet(fogli, ws2, 'Pagamenti');
+    X.writeFile(fogli, `${stato.azienda.nome} - fornitori ${anno}.xlsx`);
   }
 
   // ---------- movimenti ----------
@@ -2825,6 +2946,7 @@
     try { d = await A.caricaBrowser(); }
     catch (e) { return blocca('Non riesco a leggere i dati nel browser', '<p>I dati potrebbero esserci ancora. Chiudi il browser, riaprilo e premi "Riprova".</p>', [ricarica]); }
     stato = d.stato; cartella = d.cartella; note = d.note; fuori = d.fuori;
+    if (LB) await LB.avvio({ avviso, errore, ridisegna: disegna, cartelleConti: () => [cartella, fuori.cartella].filter(Boolean) }).catch(() => {});
     if (cartella) return riapriCartella(false);
     if (stato) usaStato(stato);
     disegna();

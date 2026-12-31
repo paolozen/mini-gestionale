@@ -4,6 +4,10 @@
 (function (root) {
   'use strict';
   const VERSIONI = [
+    { numero: '0.19.0', data: '2026-12-31', novita: [
+      'Spese per fornitore: dal Cruscotto vedi quanto hai pagato a ogni fornitore nell\'anno scelto. Puoi cercare un nome, filtrare per voce, aprire i singoli pagamenti ed esportare in Excel.',
+      'Non servono le fatture: se mancano, l\'app ricava il nome dalla descrizione del movimento. Il totale coincide con le uscite del Cruscotto.',
+      'Se un fornitore compare con due nomi, scrivi lo stesso nome e l\'app li unisce, anche per i prossimi movimenti. Puoi tornare indietro.'] },
     { numero: '0.18.0', data: '2026-12-30', novita: [
       'Timesheet per i progetti finanziati: in Progetti scrivi le ore di ogni persona, giorno per giorno, divise per work package, altri progetti, altre attività e assenze. Non servono le buste paga.',
       'Stampi il foglio del mese, o lo salvi in PDF, con lo spazio per le due firme. In fondo trovi ore e giorni-equivalenti. C\'è anche l\'Excel.',
